@@ -1,0 +1,107 @@
+# MCP Tunnel (macOS)
+
+**Edit in ChatGPT. Save Codex for coding.**
+
+A native macOS application that connects local Mac applications (Instagram Edits, Blender, custom MCP servers) to ChatGPT so you can offload creative workflows and keep Codex focused on programming.
+
+<p align="center">
+  <img src="Resources/app-screenshot.png" alt="MCP Tunnel - Configuration & Controls" width="580" />
+</p>
+
+> 🍀 **Brought to you by [Uros](https://x.com/lucky_uros) ([X](https://x.com/lucky_uros) · [Instagram](https://instagram.com/uros_luckynote)) at [Luckynote](https://luckynote.io?ref=mcptunnel)** — The all-in-one digital workspace that unifies your notes, bookmarks, and tasks.
+
+![macOS 13+](https://img.shields.io/badge/platform-macOS%2013%2B-blue)
+![Swift 5.9](https://img.shields.io/badge/Swift-5.9%2B-orange)
+![Apple Notarized](https://img.shields.io/badge/Apple-Notarized-brightgreen)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+MCP Tunnel’s source code is released under the [MIT License](LICENSE).
+![Sponsored by Luckynote](https://img.shields.io/badge/by-Luckynote.io-emerald)
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Uros%20is%20Artist-FFDD00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/qkigmtazk)
+
+---
+
+## 🚀 Quickstart
+
+1. Download the notarized DMG from [GitHub Releases](https://github.com/durdevic/mcptunnel/releases/latest).
+2. Open it and drag MCP Tunnel into Applications.
+3. Open MCP Tunnel and choose the Edits or Blender preset, or enter your local MCP server URL.
+4. In OpenAI Platform, associate your tunnel with the ChatGPT workspace you want to use. Enter the tunnel ID and a restricted runtime key with Tunnels Read and Use permissions in MCP Tunnel.
+5. Once the tunnel is connected, open [ChatGPT Plugins](https://chatgpt.com/plugins), choose Add custom MCP server, and select Tunnel. Select the resulting plugin in chat to use your local tools.
+
+Editing requires a ChatGPT workspace that supports custom plugins with write access.
+Some plans share a [usage allowance with Codex](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-usage-limits).
+
+---
+
+## 🛠 Development & Building
+
+### Requirements
+- macOS 13.0 (Ventura) or later
+- Xcode 15+ / Swift 5.9+ Command Line Tools
+- Apple Developer ID Application certificate (for distribution)
+
+### Build Locally
+```bash
+./build_app.sh
+```
+Creates a universal, locally signed app at dist/MCPTunnel.app. Pass an unused absolute .app path to pick a different location. Both architectures use pinned OpenAI helper artifacts verified by SHA-256.
+
+### Sign, Notarize & Package Release
+
+Set CODESIGN_IDENTITY to your Developer ID Application identity and NOTARY_PROFILE to your notarytool Keychain profile. Set APP_VERSION and APP_BUILD_NUMBER for the intended release.
+
+```bash
+./sign_and_notarize.sh --notarize
+```
+
+The script creates a signed and notarized ZIP and DMG in dist/. An optional absolute output directory lets you keep releases separate. Check both native architectures and complete an Edits tool call before uploading the assets to GitHub Releases.
+
+---
+
+## 📂 Project Structure
+
+```
+MCPTunnel/
+├── Package.swift                    # SwiftPM manifest
+├── entitlements.plist               # Hardened Runtime entitlements
+├── build_app.sh                     # Local build & packaging script
+├── sign_and_notarize.sh             # Code signing & Apple Notarization pipeline
+├── Resources/
+│   └── AppIcon.icns                 # High-resolution native icon asset
+└── Sources/MCPTunnel/
+    ├── MCPTunnelApp.swift           # @main app & MenuBarExtra controller
+    ├── Models/
+    │   └── TunnelConfig.swift       # Multi-profile configuration & persistence
+    ├── Services/
+    │   ├── TunnelProcessManager.swift # Process lifecycle, health checks & polling
+    │   ├── TunnelBinaryManager.swift  # Zero-download binary manager & GitHub update check
+    │   └── WindowManager.swift      # Multi-window controller (Settings, Onboarding)
+    └── Views/
+        ├── MenuBarView.swift        # Compact menu bar popover
+        ├── SettingsView.swift       # Full settings, profile manager & live log console
+        └── OnboardingView.swift     # 3-Step first-run onboarding wizard
+```
+
+---
+
+## 🔒 Security & Privacy
+
+- OpenAI runtime keys and custom MCP bearer tokens are stored in macOS Keychain and supplied to the bundled helper at runtime. On the default local Edits preset, the app can request access to Edits’ existing Keychain item.
+- On upgrade, MCP Tunnel migrates legacy saved credentials and removes matching app-generated YAML. Review old YAML for renamed or deleted profiles and rotate keys that were previously stored in plaintext.
+- See [SECURITY.md](SECURITY.md) for private reporting.
+
+## License
+
+[MCP Tunnel](LICENSE) is MIT-licensed. The bundled [OpenAI tunnel-client](https://github.com/openai/tunnel-client) is Apache 2.0. The release binaries include its license, notices, and dependency licenses. The Edits and Blender marks identify their respective apps and retain their own terms.
+
+---
+
+## ☕ Support the Project
+
+If MCP Tunnel helps with your workflow, you can support my work:
+
+- ☕ **Buy Me a Coffee**: [buymeacoffee.com/qkigmtazk](https://buymeacoffee.com/qkigmtazk)
+  [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Uros%20is%20Artist-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/qkigmtazk)
+
+- 🍀 **To Support - Try Luckynote**: **[Luckynote](https://luckynote.io?ref=mcptunnel)** — the unified digital workspace for notes, bookmarks, and tasks.
