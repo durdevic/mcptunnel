@@ -29,6 +29,13 @@ MCP Tunnel’s source code is released under the [MIT License](LICENSE).
 4. In OpenAI Platform, associate your tunnel with the ChatGPT workspace you want to use. Enter the tunnel ID and a restricted runtime key with Tunnels Read and Use permissions in MCP Tunnel.
 5. Once the tunnel is connected, open [ChatGPT Plugins](https://chatgpt.com/plugins), choose Add custom MCP server, and select Tunnel. Select the resulting plugin in chat to use your local tools.
 
+> [!TIP]
+> **Edits (MetaPilot) Users — Access Token Resets:**
+> The macOS Edits app frequently resets its local MCP access token (e.g. after restarting the app, rebooting, or receiving updates).
+> If your tunnel connects but tool calls fail or logs show `ERROR failed to connect to mcp: Forbidden (403)`:
+> 1. In **Edits**, open **Settings (⌘,)** → **Automation** tab and copy the **Access token**.
+> 2. In **MCP Tunnel**, open **App Profiles & Variables**, paste the new token into **Target MCP Bearer Token**, and click **Save Profile**.
+
 Editing requires a ChatGPT workspace that supports custom plugins with write access.
 Some plans share a [usage allowance with Codex](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-usage-limits).
 
@@ -82,6 +89,21 @@ MCPTunnel/
         ├── SettingsView.swift       # Full settings, profile manager & live log console
         └── OnboardingView.swift     # 3-Step first-run onboarding wizard
 ```
+
+---
+
+## 💡 Troubleshooting & FAQ
+
+### Edits (MetaPilot) returns `403 Forbidden` / MCP initialize fails
+The macOS Edits app frequently regenerates/rotates its local MCP access token (after app restarts, updates, or Mac reboots). When this happens, OpenAI's tunnel connects to OpenAI servers, but calls to your local Edits server will fail with:
+```
+ERROR failed to connect to mcp component=mcpclient error="calling \"initialize\": sending \"initialize\": Forbidden"
+```
+**Fix:**
+1. In **Edits**, go to **Settings (⌘,)** → **Automation** tab.
+2. Copy the **Access token**.
+3. In **MCP Tunnel**, open **App Profiles & Variables**, paste it into **Target MCP Bearer Token**, and click **Save Profile**.
+4. Restart or toggle the tunnel.
 
 ---
 
