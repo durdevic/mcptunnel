@@ -489,6 +489,12 @@ public struct SettingsView: View {
                                     .textFieldStyle(.roundedBorder)
                                     .font(.system(.body, design: .monospaced))
                             }
+
+                            if selectedProfileKey == "metapilot" || name.localizedCaseInsensitiveContains("edits") {
+                                Text("Edits frequently resets this token on restart or updates. Copy from Edits Settings (⌘,) → Automation.")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
                         }
 
                         HStack(spacing: 12) {

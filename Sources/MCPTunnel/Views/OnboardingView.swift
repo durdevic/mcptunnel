@@ -454,6 +454,12 @@ public struct OnboardingView: View {
                 SecureField("Token if required by your MCP app...", text: $bearerToken)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(.body, design: .monospaced))
+
+                if selectedPreset == .edits {
+                    Text("Edits frequently resets this token on restart or updates. Copy from Edits Settings (⌘,) → Automation.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
             }
 
             Spacer()
