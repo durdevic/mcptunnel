@@ -6,11 +6,22 @@ if [[ "${1:-}" != --notarize || $# -gt 2 ]]; then
     echo "Usage: ./sign_and_notarize.sh --notarize [absolute output directory]" >&2
     exit 1
 fi
-: "${CODESIGN_IDENTITY:?Set CODESIGN_IDENTITY to your Developer ID Application identity.}"
-: "${NOTARY_PROFILE:?Set NOTARY_PROFILE to a notarytool Keychain profile.}"
+
+IDENTITY="${CODESIGN_IDENTITY:-Developer ID Application: Uros Durdevic (WR2MB7Q9R5)}"
 output_dir="${2:-$PWD/dist}"
 if [[ "$output_dir" != /* ]]; then
     echo "Provide an absolute output directory." >&2
+    exit 1
+fi
+
+# Notarytool credentials validation
+NOTARY_ARGS=()
+if [[ -n "${ASC_KEY_PATH:-}" && -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]]; then
+    NOTARY_ARGS=(--key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+elif [[ -n "${NOTARY_PROFILE:-}" ]]; then
+    NOTARY_ARGS=(--keychain-profile "$NOTARY_PROFILE")
+else
+    echo "Error: Set either NOTARY_PROFILE or (ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID) environment variables." >&2
     exit 1
 fi
 
@@ -28,12 +39,12 @@ trap 'rm -rf "$scratch"' EXIT
 app="$scratch/MCPTunnel.app"
 ./build_app.sh "$app"
 
-codesign --force --timestamp --options runtime --sign "$CODESIGN_IDENTITY" "$app/Contents/Resources/tunnel-client"
-codesign --force --timestamp --options runtime --entitlements entitlements.plist --sign "$CODESIGN_IDENTITY" "$app"
+codesign --force --timestamp --options runtime --sign "$IDENTITY" "$app/Contents/Resources/tunnel-client"
+codesign --force --timestamp --options runtime --entitlements entitlements.plist --sign "$IDENTITY" "$app"
 codesign --verify --deep --strict --all-architectures "$app"
 
 ditto -c -k --keepParent "$app" "$scratch/submission.zip"
-xcrun notarytool submit "$scratch/submission.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+xcrun notarytool submit "$scratch/submission.zip" "${NOTARY_ARGS[@]}" --wait
 xcrun stapler staple "$app"
 ditto -c -k --keepParent "$app" "$scratch/release.zip"
 
@@ -47,8 +58,8 @@ mkdir "$scratch/dmg"
 ditto "$verified_app" "$scratch/dmg/MCPTunnel.app"
 ln -s /Applications "$scratch/dmg/Applications"
 hdiutil create -volname 'MCP Tunnel Installer' -srcfolder "$scratch/dmg" -format UDZO "$scratch/release.dmg"
-codesign --force --timestamp --sign "$CODESIGN_IDENTITY" "$scratch/release.dmg"
-xcrun notarytool submit "$scratch/release.dmg" --keychain-profile "$NOTARY_PROFILE" --wait
+codesign --force --timestamp --sign "$IDENTITY" "$scratch/release.dmg"
+xcrun notarytool submit "$scratch/release.dmg" "${NOTARY_ARGS[@]}" --wait
 xcrun stapler staple "$scratch/release.dmg"
 xcrun stapler validate "$scratch/release.dmg"
 spctl --assess --type open --context context:primary-signature -vv "$scratch/release.dmg"
@@ -56,4 +67,6 @@ spctl --assess --type open --context context:primary-signature -vv "$scratch/rel
 mv -n "$scratch/release.zip" "$zip_path"
 mv -n "$scratch/release.dmg" "$dmg_path"
 [[ ! -e "$scratch/release.zip" && ! -e "$scratch/release.dmg" ]]
+
 shasum -a 256 "$zip_path" "$dmg_path"
+echo "Release built, signed, and notarized in $output_dir"

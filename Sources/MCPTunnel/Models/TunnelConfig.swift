@@ -176,15 +176,21 @@ public struct TunnelConfig: Codable {
         UserDefaults.standard.set(data, forKey: Self.userDefaultsKey)
     }
 
+    private static var cachedCredentials: [String: Credentials]?
+
     private func persistCredentials() throws {
         var credentials: [String: Credentials] = [:]
         for profile in profiles where credentials[profile.profileKey] == nil {
             credentials[profile.profileKey] = Credentials(apiKey: profile.apiKey, bearerToken: profile.mcpBearerToken)
         }
         credentials = credentials.filter { !$0.value.isEmpty }
+        if let cached = Self.cachedCredentials, cached == credentials {
+            return
+        }
         if try Self.readCredentials() != credentials {
             try Self.writeCredentials(credentials)
         }
+        Self.cachedCredentials = credentials
     }
 
     private struct Credentials: Codable, Equatable {
@@ -209,24 +215,37 @@ public struct TunnelConfig: Codable {
     }
 
     private static func readCredentials() throws -> [String: Credentials] {
+        if let cached = cachedCredentials {
+            return cached
+        }
         var query = keychainQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound { return [:] }
+        if status == errSecItemNotFound {
+            cachedCredentials = [:]
+            return [:]
+        }
         guard status == errSecSuccess, let data = item as? Data else { throw KeychainError(status: status) }
-        return try JSONDecoder().decode([String: Credentials].self, from: data)
+        let creds = try JSONDecoder().decode([String: Credentials].self, from: data)
+        cachedCredentials = creds
+        return creds
     }
 
     private static func writeCredentials(_ credentials: [String: Credentials]) throws {
+        cachedCredentials = credentials
         let query = keychainQuery
         let data = try JSONEncoder().encode(credentials)
-        let attributes = [kSecValueData as String: data]
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+        ]
         var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
             var item = query
             item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
             status = SecItemAdd(item as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw KeychainError(status: status) }

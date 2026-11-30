@@ -2,11 +2,36 @@ import SwiftUI
 
 public struct MenuBarView: View {
     @ObservedObject var manager = TunnelProcessManager.shared
+    @ObservedObject var binaryManager = TunnelBinaryManager.shared
     var openSettings: () -> Void
     var openLogs: () -> Void
 
     public var body: some View {
         VStack(spacing: 12) {
+            // Update hint banner if new version is available
+            if binaryManager.hasAppUpdate, let latest = binaryManager.latestAppVersion {
+                Button(action: {
+                    if let url = URL(string: "https://github.com/durdevic/mcptunnel/releases/latest") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down.circle.fill")
+                        Text("Update available: \(latest)")
+                            .font(.system(size: 11, weight: .semibold))
+                        Spacer()
+                        Text("Download ↗")
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(Color.accentColor.opacity(0.15))
+                    .foregroundColor(.accentColor)
+                    .cornerRadius(6)
+                }
+                .buttonStyle(.plain)
+            }
+
             // Top Bar: App Title + Status Pill + Window buttons
             HStack {
                 HStack(spacing: 6) {

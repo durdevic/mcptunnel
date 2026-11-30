@@ -407,8 +407,18 @@ public struct SettingsView: View {
 
                         // OpenAI Tunnel ID
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("OpenAI Tunnel ID")
-                                .font(.caption.bold())
+                            HStack {
+                                Text("OpenAI Tunnel ID")
+                                    .font(.caption.bold())
+                                Spacer()
+                                Button("Paste") {
+                                    if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !clip.isEmpty {
+                                        tunnelId = clip
+                                    }
+                                }
+                                .buttonStyle(.link)
+                                .font(.caption2)
+                            }
                             TextField("tunnel_...", text: $tunnelId)
                                 .textFieldStyle(.roundedBorder)
                                 .font(.system(.body, design: .monospaced))
@@ -420,6 +430,14 @@ public struct SettingsView: View {
                                 Text("OpenAI Control Plane API Key")
                                     .font(.caption.bold())
                                 Spacer()
+                                Button("Paste") {
+                                    if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !clip.isEmpty {
+                                        apiKey = clip
+                                    }
+                                }
+                                .buttonStyle(.link)
+                                .font(.caption2)
+
                                 Button(showApiKey ? "Hide" : "Show") { showApiKey.toggle() }
                                     .buttonStyle(.link)
                                     .font(.caption2)
@@ -450,6 +468,14 @@ public struct SettingsView: View {
                                 Text("Target MCP Bearer Token")
                                     .font(.caption.bold())
                                 Spacer()
+                                Button("Paste") {
+                                    if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !clip.isEmpty {
+                                        mcpBearerToken = clip
+                                    }
+                                }
+                                .buttonStyle(.link)
+                                .font(.caption2)
+
                                 Button(showToken ? "Hide" : "Show") { showToken.toggle() }
                                     .buttonStyle(.link)
                                     .font(.caption2)

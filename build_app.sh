@@ -3,8 +3,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 app_path="${1:-$PWD/dist/MCPTunnel.app}"
-version="${APP_VERSION:-1.0.5}"
-build_number="${APP_BUILD_NUMBER:-6}"
+version="${APP_VERSION:-1.0.8}"
+build_number="${APP_BUILD_NUMBER:-9}"
 helper_version=v0.0.21
 
 if [[ "$app_path" != /* || "$app_path" != *.app || -e "$app_path" || -L "$app_path" ]]; then
@@ -62,6 +62,7 @@ xcrun lipo -create "$scratch"/MCPTunnel-{arm64,x86_64} -output "$contents/MacOS/
 xcrun lipo -create "$scratch"/upstream-{arm64,x86_64}/tunnel-client -output "$resources/tunnel-client"
 chmod 755 "$contents/MacOS/MCPTunnel" "$resources/tunnel-client"
 cp Resources/AppIcon.icns "$resources/"
+cp Resources/PresetIcons/*.png "$resources/"
 cp -R Resources/PresetIcons "$resources/"
 cp LICENSE "$resources/LICENSE-MCPTunnel.txt"
 
@@ -82,6 +83,7 @@ cat > "$contents/Info.plist" <<PLIST
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+    <key>NSSupportsAutomaticTermination</key><false/>
 </dict>
 </plist>
 PLIST

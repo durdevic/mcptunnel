@@ -134,11 +134,11 @@ public struct OnboardingView: View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.accentColor.opacity(0.15))
+                    .fill(Color(red: 0.05, green: 0.16, blue: 0.11))
                     .frame(width: 44, height: 44)
-                Image(systemName: "bolt.shield.fill")
+                Image(systemName: "bolt.fill")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundColor(.accentColor)
+                    .foregroundColor(.white)
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -326,21 +326,34 @@ public struct OnboardingView: View {
     }
 
     private func loadPresetImage(named name: String) -> NSImage? {
+        if let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "PresetIcons"),
+           let img = NSImage(contentsOf: url), img.isValid {
+            return img
+        }
+        if let url = Bundle.main.url(forResource: name, withExtension: "png"),
+           let img = NSImage(contentsOf: url), img.isValid {
+            return img
+        }
         if let resPath = Bundle.main.resourcePath {
             let direct = (resPath as NSString).appendingPathComponent("PresetIcons/\(name).png")
-            if FileManager.default.fileExists(atPath: direct), let img = NSImage(contentsOfFile: direct) {
+            if FileManager.default.fileExists(atPath: direct), let img = NSImage(contentsOfFile: direct), img.isValid {
                 return img
             }
             let root = (resPath as NSString).appendingPathComponent("\(name).png")
-            if FileManager.default.fileExists(atPath: root), let img = NSImage(contentsOfFile: root) {
+            if FileManager.default.fileExists(atPath: root), let img = NSImage(contentsOfFile: root), img.isValid {
                 return img
             }
         }
-        if let path = Bundle.main.path(forResource: name, ofType: "png", inDirectory: "PresetIcons") {
-            return NSImage(contentsOfFile: path)
+        if let path = Bundle.main.path(forResource: name, ofType: "png", inDirectory: "PresetIcons"),
+           let img = NSImage(contentsOfFile: path), img.isValid {
+            return img
         }
-        if let path = Bundle.main.path(forResource: name, ofType: "png") {
-            return NSImage(contentsOfFile: path)
+        if let path = Bundle.main.path(forResource: name, ofType: "png"),
+           let img = NSImage(contentsOfFile: path), img.isValid {
+            return img
+        }
+        if let img = NSImage(named: name), img.isValid {
+            return img
         }
         return nil
     }
@@ -373,6 +386,14 @@ public struct OnboardingView: View {
                     }
                     .font(.caption)
                     .buttonStyle(.link)
+
+                    Button("Paste") {
+                        if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !clip.isEmpty {
+                            tunnelId = clip
+                        }
+                    }
+                    .font(.caption)
+                    .buttonStyle(.link)
                 }
                 TextField("tunnel_...", text: $tunnelId)
                     .textFieldStyle(.roundedBorder)
@@ -392,6 +413,18 @@ public struct OnboardingView: View {
                     }
                     .font(.caption)
                     .buttonStyle(.link)
+
+                    Button("Paste") {
+                        if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !clip.isEmpty {
+                            apiKey = clip
+                        }
+                    }
+                    .font(.caption)
+                    .buttonStyle(.link)
+
+                    Button(showApiKey ? "Hide" : "Show") { showApiKey.toggle() }
+                        .font(.caption)
+                        .buttonStyle(.link)
                 }
                 if showApiKey {
                     TextField("sk-proj-...", text: $apiKey)
@@ -406,8 +439,18 @@ public struct OnboardingView: View {
 
             // Bearer Token
             VStack(alignment: .leading, spacing: 4) {
-                Text("3. Target MCP Bearer Token (Optional)")
-                    .font(.caption.bold())
+                HStack {
+                    Text("3. Target MCP Bearer Token (Optional)")
+                        .font(.caption.bold())
+                    Spacer()
+                    Button("Paste") {
+                        if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !clip.isEmpty {
+                            bearerToken = clip
+                        }
+                    }
+                    .font(.caption)
+                    .buttonStyle(.link)
+                }
                 SecureField("Token if required by your MCP app...", text: $bearerToken)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(.body, design: .monospaced))
