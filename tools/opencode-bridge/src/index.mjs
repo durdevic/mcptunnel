@@ -8,6 +8,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { OpenCodeSupervisor } from "./opencode.mjs";
+import { stopAllProcesses } from "./processes.mjs";
 import { instructions, registerTools } from "./tools.mjs";
 
 const VERSION = "0.1.0";
@@ -390,6 +391,7 @@ async function main() {
     shuttingDown = true;
     log("shutting down");
     httpServer.close();
+    stopAllProcesses();
     for (const entry of sessions.values()) {
       entry.server.close().catch(() => {});
     }

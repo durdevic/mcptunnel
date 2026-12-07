@@ -13,6 +13,13 @@ import {
   truncate,
   waitForTurn,
 } from "./opencode.mjs";
+import {
+  listProcesses,
+  readProcess,
+  startProcess,
+  stopProcess,
+  waitForOutput,
+} from "./processes.mjs";
 
 const textResult = (data) => ({
   content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
@@ -812,6 +819,104 @@ export function registerTools(server, ctx) {
   );
 
   server.registerTool(
+    "workspace_process_start",
+    {
+      title: "Start a background process",
+      description:
+        "Start a long-running command in the background (Metro, Expo, npm run dev, test watch mode) and return its process id plus initial output. Use opencode_shell for one-shot commands; use this when the command does not exit on its own.",
+      inputSchema: {
+        command: z.string().min(1).describe("Command to run, e.g. \"npm run start\"."),
+        directory: z.string().optional().describe("Absolute working directory (defaults to the bridge directory)."),
+        name: z.string().optional().describe("Short label for the process, e.g. \"Metro\"."),
+        wait_seconds: z.number().optional().describe("How long to collect startup output before returning (default 2, max 10)."),
+      },
+    },
+    guard(async ({ command, directory, name, wait_seconds }) => {
+      const workingDirectory = await resolveDirectory(ctx, directory);
+      const waitMs = Math.max(0, Math.min(Number(wait_seconds ?? 2), 10)) * 1_000;
+      const result = await startProcess({ command, directory: workingDirectory, name, waitMs });
+      return textResult({
+        ...result,
+        directory: workingDirectory,
+        hint:
+          result.still_running
+            ? "Use workspace_process_logs with wait_for to wait for a readiness line, and workspace_process_stop when done."
+            : "The process exited. Read the output above; for short commands prefer opencode_shell.",
+      });
+    }),
+  );
+
+  server.registerTool(
+    "workspace_process_logs",
+    {
+      title: "Read background process output",
+      description:
+        "Read the tail of a background process log. Optionally wait until the output contains a string (for example a dev server's ready line). Use this instead of asking the user to copy terminal output.",
+      inputSchema: {
+        process_id: z.string().describe("Process id returned by workspace_process_start."),
+        max_bytes: z.number().optional().describe("Maximum output bytes to return (default 20000, max 200000)."),
+        wait_for: z.string().optional().describe("Wait until the log contains this text (for example \"Metro waiting\")."),
+        timeout_seconds: z.number().optional().describe("Maximum wait time when wait_for is set (default 15, max 120)."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    guard(async ({ process_id, max_bytes, wait_for, timeout_seconds }) => {
+      const maxBytes = Math.max(1_000, Math.min(Number(max_bytes ?? 20_000), 200_000));
+      const result = wait_for
+        ? await waitForOutput(process_id, {
+            needle: wait_for,
+            timeoutMs: Math.max(0, Math.min(Number(timeout_seconds ?? 15), 120)) * 1_000,
+          })
+        : await readProcess(process_id, { maxBytes });
+      return textResult({
+        ...result,
+        output: result.output.slice(-maxBytes),
+        hint: result.timed_out
+          ? "Still running without the requested text. Call workspace_process_logs again or stop it."
+          : undefined,
+      });
+    }),
+  );
+
+  server.registerTool(
+    "workspace_process_list",
+    {
+      title: "List background processes",
+      description:
+        "List background processes started through the bridge, with status, exit code, and log file path.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    guard(async () => {
+      const entries = await listProcesses();
+      return textResult({ count: entries.length, processes: entries });
+    }),
+  );
+
+  server.registerTool(
+    "workspace_process_stop",
+    {
+      title: "Stop a background process",
+      description:
+        "Stop a background process (and its child processes) started with workspace_process_start. Returns the final output and exit information.",
+      inputSchema: {
+        process_id: z.string().describe("Process id returned by workspace_process_start."),
+        force: z.boolean().optional().describe("Send SIGKILL immediately instead of SIGTERM."),
+        timeout_seconds: z.number().optional().describe("How long to wait for exit (default 5, max 30)."),
+      },
+    },
+    guard(async ({ process_id, force, timeout_seconds }) => {
+      const timeoutMs = Math.max(0, Math.min(Number(timeout_seconds ?? 5), 30)) * 1_000;
+      const result = await stopProcess(process_id, { force, timeoutMs });
+      return textResult({
+        ...result,
+        output: result.output.slice(-40_000),
+        hint: result.status === "running" ? "Still running; retry with force: true." : undefined,
+      });
+    }),
+  );
+
+  server.registerTool(
     "opencode_shell",
     {
       title: "Run a shell command",
@@ -876,6 +981,7 @@ export function instructions(ctx) {
     "You are connected to a local workspace and OpenCode coding agent on the user's Mac through MCP Tunnel.",
     `The default workspace is ${ctx.config.defaultDirectory}. Allowed workspace roots: ${(ctx.config.allowedDirectories ?? []).join(", ")}; directories outside these roots are rejected.`,
     "You can be the editor yourself with tools that do not invoke any AI model: workspace_list, workspace_find, opencode_read_file, workspace_edit, workspace_apply_patch, workspace_git_status, workspace_git_diff, and opencode_shell. Prefer workspace_edit for targeted changes and workspace_apply_patch for multi-file edits.",
+    "For long-running commands such as Metro/dev servers or watch modes, use workspace_process_start and then workspace_process_logs (optionally with wait_for) to read output; stop them with workspace_process_stop. Use opencode_shell only for commands that exit.",
     "Alternatively, delegate a multi-step coding task to OpenCode's own model with opencode_prompt; OpenCode edits files, runs commands, and returns a summary. Reuse the returned session_id for follow-ups in the same task.",
     "After either kind of edit, call workspace_git_diff or opencode_diff to review exactly what changed.",
     "If an opencode_prompt result has status permission_required, show the request, call opencode_reply_permission, then opencode_wait.",

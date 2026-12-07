@@ -119,6 +119,20 @@ A typical conversation:
 | `workspace_edit` | Exact-string replacement with uniqueness check; returns a unified diff. |
 | `workspace_apply_patch` | Apply a unified diff with `git apply` (multi-file edits). |
 | `workspace_git_status` / `workspace_git_diff` | Branch, changed files, and uncommitted patches. |
+| `workspace_process_start` | Start a long-running command (Metro, dev server, watch mode) in the background. |
+| `workspace_process_logs` | Tail its output, or wait until a readiness line appears. |
+| `workspace_process_list` | List background processes and their status. |
+| `workspace_process_stop` | Stop a process and its children, returning final output. |
+
+### Long-running processes
+
+Dev servers and watch modes should not run through `opencode_shell` because it waits for the command to exit. Use the process tools instead:
+
+1. `workspace_process_start` with `{ "command": "npm run start", "directory": ".../my-rn-app", "name": "Metro" }`
+2. `workspace_process_logs` with `{ "process_id": "proc_...", "wait_for": "Metro waiting" }`
+3. Read more with `workspace_process_logs`, then `workspace_process_stop` when done.
+
+Output is written to a log file (`/tmp/opencode-bridge/processes/<id>.log` on macOS) so it is not lost between calls. Processes are stopped when the bridge shuts down.
 
 ### Edit directly vs. delegate
 
@@ -195,7 +209,7 @@ This bridge lets a cloud model edit files and run commands as your user. Treat i
 
 - Keep the bridge on `127.0.0.1` and only reachable through your OpenAI tunnel.
 - Keep `OPENCODE_ALLOWED_DIRECTORIES` narrow (e.g. `~/Documents/Projects`, never `$HOME` or `/`). Every tool, file path, and session outside those roots is rejected, including absolute paths and `../` escapes.
-- The allowlist is a guardrail, not a sandbox: `opencode_shell` runs real commands as your user and can still reach anything your account can. Deny or gate `bash` in OpenCode's `permissions` if you need a hard boundary.
+- The allowlist is a guardrail, not a sandbox: `opencode_shell` and `workspace_process_start` run real commands as your user and can still reach anything your account can. Deny or gate `bash` in OpenCode's `permissions` if you need a hard boundary.
 - Point `OPENCODE_DEFAULT_DIRECTORY` at a single repository, not your home directory.
 - Use OpenCode's `permissions` config (`opencode.json`) to make `edit`/`bash` require approval, or to deny actions you never want.
 - Set `OPENCODE_BRIDGE_TOKEN` and configure the same token in MCP Tunnel if you want a second gate.
