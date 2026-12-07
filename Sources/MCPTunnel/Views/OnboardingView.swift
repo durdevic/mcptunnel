@@ -10,12 +10,14 @@ public struct OnboardingView: View {
     enum Preset: String, CaseIterable {
         case edits = "Edits (MetaPilot)"
         case blender = "Blender MCP"
+        case opencode = "OpenCode Agent"
         case custom = "Custom MCP Server"
 
         var icon: String {
             switch self {
             case .edits: return "film"
             case .blender: return "cube"
+            case .opencode: return "terminal"
             case .custom: return "slider.horizontal.3"
             }
         }
@@ -24,6 +26,7 @@ public struct OnboardingView: View {
             switch self {
             case .edits: return "metapilot"
             case .blender: return "blender"
+            case .opencode: return "opencode"
             case .custom: return "custom"
             }
         }
@@ -32,6 +35,7 @@ public struct OnboardingView: View {
             switch self {
             case .edits: return "edits"
             case .blender: return "blender"
+            case .opencode: return nil
             case .custom: return nil
             }
         }
@@ -40,6 +44,7 @@ public struct OnboardingView: View {
             switch self {
             case .edits: return "Connects local video editor on port 19501"
             case .blender: return "Connects 3D modeling tools on port 9000"
+            case .opencode: return "Drives a local coding agent on port 19503"
             case .custom: return "Connect any custom local MCP endpoint"
             }
         }
@@ -261,6 +266,9 @@ public struct OnboardingView: View {
                     case .blender:
                         customUrl = saved?.mcpServerUrl ?? "http://127.0.0.1:9000/mcp"
                         customPort = String(saved?.healthPort ?? 8081)
+                    case .opencode:
+                        customUrl = saved?.mcpServerUrl ?? "http://127.0.0.1:19503/mcp"
+                        customPort = String(saved?.healthPort ?? 8083)
                     case .custom:
                         customUrl = saved?.mcpServerUrl ?? ""
                         customPort = String(saved?.healthPort ?? 0)

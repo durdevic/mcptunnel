@@ -1,0 +1,19 @@
+{
+  "name": "mcptunnel-opencode-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP bridge that lets ChatGPT drive OpenCode through MCP Tunnel",
+  "scripts": {
+    "start": "node src/index.mjs",
+    "start:env": "node --env-file=.env src/index.mjs"
+  },
+  "engines": {
+    "node": ">=20.6"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "diff": "^9.0.0",
+    "zod": "^4.6.7"
+  }
+}

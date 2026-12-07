@@ -11,4 +11,6 @@ DerivedData/
 *.dmg
 .env
 .env.*
+!tools/opencode-bridge/.env.example
 *.p12
+node_modules/

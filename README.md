@@ -54,6 +54,19 @@ Some plans share a [usage allowance with Codex](https://help.openai.com/en/artic
 ```
 Creates a universal, locally signed app at dist/MCPTunnel.app. Pass an unused absolute .app path to pick a different location. Both architectures use pinned OpenAI helper artifacts verified by SHA-256.
 
+### Let ChatGPT edit code with OpenCode
+
+`tools/opencode-bridge/` is a small MCP server that exposes a local [OpenCode](https://opencode.ai) agent. Point an MCP Tunnel profile at it and ChatGPT can edit files directly (no OpenCode model calls) or delegate multi-step coding tasks to OpenCode and review the resulting diff.
+
+```bash
+cd tools/opencode-bridge
+npm install
+cp .env.example .env     # set OPENCODE_DEFAULT_DIRECTORY and OPENCODE_MODEL
+./service.sh install     # starts at login and restarts on failure
+```
+
+Then add `http://127.0.0.1:19503/mcp` as a new MCP Tunnel app profile (the onboarding also has an **OpenCode Agent** preset). `.env` and logs live outside git under `~/Library/Logs/opencode-bridge/`. See [tools/opencode-bridge/README.md](tools/opencode-bridge/README.md) for configuration, security notes, and troubleshooting.
+
 ### Sign, Notarize & Package Release
 
 Set CODESIGN_IDENTITY to your Developer ID Application identity and NOTARY_PROFILE to your notarytool Keychain profile. Set APP_VERSION and APP_BUILD_NUMBER for the intended release.
@@ -74,6 +87,8 @@ MCPTunnel/
 ├── entitlements.plist               # Hardened Runtime entitlements
 ├── build_app.sh                     # Local build & packaging script
 ├── sign_and_notarize.sh             # Code signing & Apple Notarization pipeline
+├── tools/
+│   └── opencode-bridge/             # Optional MCP bridge: let ChatGPT drive OpenCode
 ├── Resources/
 │   └── AppIcon.icns                 # High-resolution native icon asset
 └── Sources/MCPTunnel/
