@@ -287,7 +287,7 @@ export class OpenCodeApi {
 }
 
 export async function runLocationShell(api, directory, command, { timeoutMs = 60_000, pollMs = 300 } = {}) {
-  const created = await api.shellCreate(directory, command, { timeout: timeoutMs });
+  const created = await api.shellCreate(directory, command, { cwd: directory, timeout: timeoutMs });
   const id = created?.data?.id;
   if (!id) throw new Error("OpenCode did not return a shell id");
 

@@ -131,6 +131,21 @@ Both modes can be mixed in one task.
 
 `opencode_prompt` returns `status` values: `completed`, `failed`, `interrupted`, `permission_required`, `timeout`.
 
+## Windows and Linux
+
+The menu bar app is macOS-only (Swift/AppKit). The bridge itself is plain Node and runs on Windows and Linux when started manually:
+
+1. Install Node 20.6+ and OpenCode. On Windows, use the standalone OpenCode binary (OpenCode does not support Windows package managers) and put it on `PATH`, or set `OPENCODE_BIN`.
+2. `cd tools/opencode-bridge && npm install`, then copy `.env.example` to `.env`.
+   - `OPENCODE_ALLOWED_DIRECTORIES` uses `;` on Windows and `:` on macOS/Linux.
+3. Run `npm start` (or supervise it with Task Scheduler/NSSM on Windows, systemd on Linux).
+4. Run the OpenAI [tunnel-client](https://github.com/openai/tunnel-client/releases) for your platform (Windows and Linux builds are published) with `MCP_SERVER_URL=http://127.0.0.1:19503/mcp`, plus `CONTROL_PLANE_TUNNEL_ID`, `CONTROL_PLANE_API_KEY`, and a health port.
+5. There is no app folder picker outside macOS. Edit `.env`, or write the app-managed config file directly:
+   - Windows: `%APPDATA%\MCPTunnel\opencode-bridge.json`
+   - Linux: `~/.config/mcptunnel/opencode-bridge.json`
+
+`service.sh` is macOS-only. `workspace_apply_patch` works cross-platform through `git apply`; `opencode_shell` uses the shell configured in OpenCode for the platform.
+
 ## Configuration
 
 All variables are optional except that a usable model must exist on the OpenCode side.
@@ -138,7 +153,7 @@ All variables are optional except that a usable model must exist on the OpenCode
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `OPENCODE_DEFAULT_DIRECTORY` | current directory | Default workspace for new sessions. |
-| `OPENCODE_ALLOWED_DIRECTORIES` | default directory | Colon-separated absolute roots the bridge may touch. Directories outside these are rejected. Used when the app-managed file below is absent. |
+| `OPENCODE_ALLOWED_DIRECTORIES` | default directory | Absolute roots the bridge may touch, separated by `:` on macOS/Linux and `;` on Windows. Directories outside these are rejected. Used when the app-managed file below is absent. |
 | `OPENCODE_MODEL` | OpenCode default | Default model, `providerID/modelID`. **Set this if OpenCode's default is region-blocked.** |
 | `OPENCODE_AGENT` | OpenCode default | Default agent (`build`, `plan`, …). |
 | `OPENCODE_BRIDGE_PORT` | `19503` | Port for the MCP endpoint. |

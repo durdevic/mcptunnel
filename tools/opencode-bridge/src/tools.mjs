@@ -1,4 +1,5 @@
-import { realpath, stat } from "node:fs/promises";
+import { mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { createTwoFilesPatch } from "diff";
@@ -110,6 +111,17 @@ async function resolveTargetPath(ctx, directory, path) {
     );
   }
   return canonical;
+}
+
+async function findGitRoot(start) {
+  let directory = start;
+  for (;;) {
+    const marker = await stat(join(directory, ".git")).catch(() => null);
+    if (marker) return directory;
+    const parent = dirname(directory);
+    if (parent === directory) return null;
+    directory = parent;
+  }
 }
 
 async function loadSessionDirectory(ctx, sessionId) {
@@ -656,25 +668,32 @@ export function registerTools(server, ctx) {
         throw new Error("Patch is larger than 512 KB; split it into smaller patches.");
       }
       const timeoutMs = timeoutArg(timeout_seconds, 60_000, { maxSeconds: 300 });
-      const encoded = Buffer.from(patch, "utf8").toString("base64");
-      const decodeFlag = process.platform === "darwin" ? "-D" : "-d";
-      const command = `printf '%s' '${encoded}' | base64 ${decodeFlag} | git apply --recount --whitespace=nowarn -`;
-
-      const result = await runLocationShell(ctx.api, workingDirectory, command, {
-        timeoutMs,
-      });
-      if (result.exit !== 0 || result.timedOut) {
-        throw new Error(
-          `git apply failed (status ${result.status}, exit ${result.exit ?? "?"}).\n${truncate(result.output, 8_000)}`,
-        );
+      const scratch = await mkdtemp(join(tmpdir(), "mcptunnel-patch-"));
+      const patchFile = join(scratch, "change.patch");
+      try {
+        await writeFile(patchFile, patch, "utf8");
+        const root = await findGitRoot(workingDirectory);
+        const prefix = root ? relative(root, workingDirectory).split(sep).join("/") : "";
+        const directoryArg = prefix ? ` --directory="${prefix}"` : "";
+        const command = `git -C "${root ?? workingDirectory}" apply --recount --whitespace=nowarn${directoryArg} "${patchFile}"`;
+        const result = await runLocationShell(ctx.api, workingDirectory, command, {
+          timeoutMs,
+        });
+        if (result.exit !== 0 || result.timedOut) {
+          throw new Error(
+            `git apply failed (status ${result.status}, exit ${result.exit ?? "?"}).\n${truncate(result.output, 8_000)}`,
+          );
+        }
+        return textResult({
+          applied: true,
+          directory: workingDirectory,
+          exit: result.exit,
+          output: truncate(result.output, 8_000),
+          hint: "Call workspace_git_status or workspace_git_diff to review the result.",
+        });
+      } finally {
+        await rm(scratch, { recursive: true, force: true }).catch(() => {});
       }
-      return textResult({
-        applied: true,
-        directory: workingDirectory,
-        exit: result.exit,
-        output: truncate(result.output, 8_000),
-        hint: "Call workspace_git_status or workspace_git_diff to review the result.",
-      });
     }),
   );
 

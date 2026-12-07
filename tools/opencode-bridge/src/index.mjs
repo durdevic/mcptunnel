@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
-import { isAbsolute, resolve, sep } from "node:path";
+import { delimiter, isAbsolute, resolve, sep } from "node:path";
 import { bridgeConfigPath, readBridgeConfig, watchBridgeConfig } from "./bridgeConfig.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -76,7 +76,7 @@ function loadConfig() {
   }
   const defaultDirectory = realpathSync(requestedDefault);
   const rawEnvRoots = (process.env.OPENCODE_ALLOWED_DIRECTORIES || "")
-    .split(":")
+    .split(delimiter)
     .map((entry) => entry.trim())
     .filter(Boolean);
   const envAllowedDirectories = canonicalizeRoots(

@@ -13,6 +13,10 @@ export function bridgeConfigPath() {
       "opencode-bridge.json",
     );
   }
+  if (process.platform === "win32") {
+    const base = process.env.APPDATA || join(homedir(), "AppData", "Roaming");
+    return join(base, "MCPTunnel", "opencode-bridge.json");
+  }
   const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
   return join(base, "mcptunnel", "opencode-bridge.json");
 }
