@@ -77,6 +77,38 @@ Set CODESIGN_IDENTITY to your Developer ID Application identity and NOTARY_PROFI
 
 The script creates a signed and notarized ZIP and DMG in dist/. An optional absolute output directory lets you keep releases separate. Check both native architectures and complete an Edits tool call before uploading the assets to GitHub Releases.
 
+### Build a release on GitHub Actions
+
+`.github/workflows/release.yml` builds, signs, notarizes, and publishes a release on a GitHub-hosted macOS runner. It runs on a `v*` tag or manually from **Actions → Release macOS app → Run workflow** (version, optional build number, publish toggle).
+
+Add these repository secrets first (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+| --- | --- |
+| `MACOS_CERTIFICATE` | Base64 of your Developer ID Application `.p12` (`base64 -i cert.p12`) |
+| `MACOS_CERTIFICATE_PASSWORD` | Password used when exporting the `.p12` |
+| `KEYCHAIN_PASSWORD` | Any random password for the temporary CI keychain |
+| `MACOS_SIGNING_IDENTITY` | e.g. `Developer ID Application: Uros Durdevic (WR2MB7Q9R5)` |
+| `ASC_KEY_ID` | App Store Connect API key ID |
+| `ASC_ISSUER_ID` | App Store Connect issuer ID |
+| `ASC_PRIVATE_KEY` | Contents of the `AuthKey_*.p8` file |
+
+Then either run the workflow manually or push a tag:
+
+```bash
+git tag v1.0.9
+git push origin v1.0.9
+```
+
+The workflow uploads the ZIP, DMG, and `SHA256SUMS.txt` to the GitHub Release. Public repositories use free macOS runner minutes; private repositories consume Actions minutes.
+
+To build locally and publish manually instead:
+
+```bash
+APP_VERSION=1.0.9 APP_BUILD_NUMBER=10 ./sign_and_notarize.sh --notarize "$PWD/dist/v1.0.9"
+gh release create v1.0.9 dist/v1.0.9/* --generate-notes
+```
+
 ---
 
 ## 📂 Project Structure
