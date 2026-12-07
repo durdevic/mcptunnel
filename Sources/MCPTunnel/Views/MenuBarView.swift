@@ -89,6 +89,9 @@ public struct MenuBarView: View {
                                 manager.selectProfile(key: p.profileKey)
                             }) {
                                 HStack(spacing: 4) {
+                                    Circle()
+                                        .fill(color(for: manager.state(for: p.profileKey)))
+                                        .frame(width: 5, height: 5)
                                     Image(systemName: p.iconName)
                                         .font(.system(size: 10))
                                     Text(p.name)
@@ -106,6 +109,22 @@ public struct MenuBarView: View {
                             }
                             .buttonStyle(.plain)
                         }
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Text("\(manager.runningProfileKeys.count) of \(manager.config.profiles.count) connected")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    if manager.runningProfileKeys.count == manager.config.profiles.count {
+                        Button("Stop All") { manager.stopAll() }
+                            .buttonStyle(.link)
+                            .font(.system(size: 10))
+                    } else {
+                        Button("Start All") { manager.startAll() }
+                            .buttonStyle(.link)
+                            .font(.system(size: 10))
                     }
                 }
             }
@@ -261,7 +280,11 @@ public struct MenuBarView: View {
     }
 
     private var statusColor: Color {
-        switch manager.state {
+        color(for: manager.state)
+    }
+
+    private func color(for state: TunnelState) -> Color {
+        switch state {
         case .running: return .green
         case .starting: return .yellow
         case .stopped, .error: return .red

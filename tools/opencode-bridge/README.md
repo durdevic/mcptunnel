@@ -51,6 +51,22 @@ Sanity check:
 curl -s http://127.0.0.1:19503/healthz
 ```
 
+## Folders from the MCP Tunnel app
+
+The macOS app can manage this bridge's allowed folders. It writes:
+
+```
+~/Library/Application Support/MCPTunnel/opencode-bridge.json
+```
+
+```json
+{ "allowedDirectories": ["/Users/you/Documents/Projects/my-repo"] }
+```
+
+The bridge reads it at startup and **watches it**, so folder changes apply without a restart. When this file exists it takes precedence over `OPENCODE_ALLOWED_DIRECTORIES`. An empty list means "only `OPENCODE_DEFAULT_DIRECTORY`". Deleting the file falls back to the environment variable.
+
+Set a different path with `OPENCODE_BRIDGE_CONFIG` if the bridge and app are on different machines.
+
 ## Run at login (recommended)
 
 `service.sh` installs a per-user macOS LaunchAgent so the bridge starts at login and restarts if it crashes.
@@ -122,7 +138,7 @@ All variables are optional except that a usable model must exist on the OpenCode
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `OPENCODE_DEFAULT_DIRECTORY` | current directory | Default workspace for new sessions. |
-| `OPENCODE_ALLOWED_DIRECTORIES` | default directory | Colon-separated absolute roots the bridge may touch. Directories outside these are rejected. |
+| `OPENCODE_ALLOWED_DIRECTORIES` | default directory | Colon-separated absolute roots the bridge may touch. Directories outside these are rejected. Used when the app-managed file below is absent. |
 | `OPENCODE_MODEL` | OpenCode default | Default model, `providerID/modelID`. **Set this if OpenCode's default is region-blocked.** |
 | `OPENCODE_AGENT` | OpenCode default | Default agent (`build`, `plan`, …). |
 | `OPENCODE_BRIDGE_PORT` | `19503` | Port for the MCP endpoint. |
@@ -199,5 +215,6 @@ Expected when permissions are set to `ask`. Approve with `opencode_reply_permiss
 - `src/index.mjs` — config, HTTP/MCP transport, lifecycle.
 - `src/opencode.mjs` — OpenCode REST client, server supervisor, turn collection.
 - `src/tools.mjs` — MCP tool definitions.
+- `src/bridgeConfig.mjs` — app-managed folder allowlist (watched file).
 - `service.sh` — macOS LaunchAgent installer/controller.
 - `.env.example` — copy to `.env` for local settings.

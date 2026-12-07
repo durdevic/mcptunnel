@@ -11,9 +11,10 @@ public struct AppProfile: Codable, Identifiable, Hashable {
     public var mcpBearerToken: String
     public var healthPort: Int
     public var iconName: String
+    public var autoStart: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case name, profileKey, tunnelId, apiKey, mcpServerUrl, mcpBearerToken, healthPort, iconName
+        case name, profileKey, tunnelId, apiKey, mcpServerUrl, mcpBearerToken, healthPort, iconName, autoStart
     }
 
     public init(from decoder: Decoder) throws {
@@ -26,6 +27,7 @@ public struct AppProfile: Codable, Identifiable, Hashable {
         mcpBearerToken = try values.decodeIfPresent(String.self, forKey: .mcpBearerToken) ?? ""
         healthPort = try values.decode(Int.self, forKey: .healthPort)
         iconName = try values.decode(String.self, forKey: .iconName)
+        autoStart = try values.decodeIfPresent(Bool.self, forKey: .autoStart) ?? true
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -36,6 +38,7 @@ public struct AppProfile: Codable, Identifiable, Hashable {
         try values.encode(mcpServerUrl, forKey: .mcpServerUrl)
         try values.encode(healthPort, forKey: .healthPort)
         try values.encode(iconName, forKey: .iconName)
+        try values.encode(autoStart, forKey: .autoStart)
     }
 
     static func validProfileKey(_ key: String) -> Bool {
@@ -59,7 +62,8 @@ public struct AppProfile: Codable, Identifiable, Hashable {
         mcpServerUrl: String,
         mcpBearerToken: String,
         healthPort: Int = 8080,
-        iconName: String = "app.badge.fill"
+        iconName: String = "app.badge.fill",
+        autoStart: Bool = true
     ) {
         self.name = name
         self.profileKey = profileKey
@@ -69,6 +73,15 @@ public struct AppProfile: Codable, Identifiable, Hashable {
         self.mcpBearerToken = mcpBearerToken
         self.healthPort = healthPort
         self.iconName = iconName
+        self.autoStart = autoStart
+    }
+
+    public var isOpenCodeBridge: Bool {
+        if profileKey == "opencode" { return true }
+        guard let parts = URLComponents(string: mcpServerUrl),
+              let host = parts.host?.lowercased() else { return false }
+        let loopback = ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host)
+        return loopback && parts.port == 19503
     }
 }
 
@@ -78,6 +91,7 @@ public struct TunnelConfig: Codable {
     public var autoStartOnLaunch: Bool
     public var hasCompletedOnboarding: Bool
     public var showMenuBarIcon: Bool
+    public var bridgeAllowedDirectories: [String]
 
     public static let editsProfile = AppProfile(
         name: "Edits (MetaPilot)",
@@ -103,17 +117,20 @@ public struct TunnelConfig: Codable {
         activeProfileKey: String = "metapilot",
         autoStartOnLaunch: Bool = false,
         hasCompletedOnboarding: Bool = false,
-        showMenuBarIcon: Bool = true
+        showMenuBarIcon: Bool = true,
+        bridgeAllowedDirectories: [String] = []
     ) {
         self.profiles = profiles
         self.activeProfileKey = activeProfileKey
         self.autoStartOnLaunch = autoStartOnLaunch
         self.hasCompletedOnboarding = hasCompletedOnboarding
         self.showMenuBarIcon = showMenuBarIcon
+        self.bridgeAllowedDirectories = bridgeAllowedDirectories
     }
 
     enum CodingKeys: String, CodingKey {
-        case profiles, activeProfileKey, autoStartOnLaunch, hasCompletedOnboarding, showMenuBarIcon
+        case profiles, activeProfileKey, autoStartOnLaunch, hasCompletedOnboarding, showMenuBarIcon,
+             bridgeAllowedDirectories
     }
 
     public init(from decoder: Decoder) throws {
@@ -123,6 +140,7 @@ public struct TunnelConfig: Codable {
         autoStartOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .autoStartOnLaunch) ?? false
         hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
         showMenuBarIcon = try container.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? true
+        bridgeAllowedDirectories = try container.decodeIfPresent([String].self, forKey: .bridgeAllowedDirectories) ?? []
     }
 
     public var activeProfile: AppProfile {

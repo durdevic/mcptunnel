@@ -30,26 +30,36 @@ public enum TunnelState: Equatable {
 public class TunnelProcessManager: ObservableObject {
     public static let shared = TunnelProcessManager()
 
-    @Published public var state: TunnelState = .stopped
     @Published public private(set) var config: TunnelConfig
-    @Published public var logs: [String] = []
-    @Published public var isMcpReachable: Bool?
-    @Published public var uptimeSeconds = 0
     @Published public private(set) var configurationError: String?
 
-    private var process: Process?
-    private var stdoutPipe: Pipe?
-    private var logBuffer = Data()
-    private var runDirectory: URL?
-    private var healthTimer: AnyCancellable?
-    private var healthRequest: URLSessionDataTask?
-    private var reachabilityRequest: URLSessionDataTask?
-    private var reachabilityGeneration = UUID()
-    private var uptimeTimer: AnyCancellable?
-    private var startTimestamp: Date?
-    private var readyDeadline: Date?
-    private var pendingRestart = false
-    private var stopRequested = false
+    @Published private var states: [String: TunnelState] = [:]
+    @Published private var logsByProfile: [String: [String]] = [:]
+    @Published private var reachabilityByProfile: [String: Bool] = [:]
+    @Published private var uptimesByProfile: [String: Int] = [:]
+
+    private final class Runtime {
+        let key: String
+        var process: Process?
+        var stdoutPipe: Pipe?
+        var runDirectory: URL?
+        var readyDeadline: Date?
+        var startedAt: Date?
+        var pendingRestart = false
+        var stopRequested = false
+        var healthRequest: URLSessionDataTask?
+        var logBuffer = Data()
+        var secrets: [String] = []
+
+        init(key: String) {
+            self.key = key
+        }
+    }
+
+    private var runtimes: [String: Runtime] = [:]
+    private var reachabilityRequests: [String: URLSessionDataTask] = [:]
+    private var reachabilityGenerations: [String: UUID] = [:]
+    private var ticker: AnyCancellable?
     private var canSaveConfiguration = true
 
     private init() {
@@ -63,22 +73,63 @@ public class TunnelProcessManager: ObservableObject {
         testMcpReachability()
     }
 
+    // MARK: - Config
+
     public var currentProfile: AppProfile { config.activeProfile }
+
+    public func profile(for key: String) -> AppProfile? {
+        config.profiles.first { $0.profileKey == key }
+    }
 
     @discardableResult
     public func updateConfig(_ newConfig: TunnelConfig) -> Bool {
         guard canSaveConfiguration else { return false }
         do {
             try newConfig.save()
-            if newConfig.activeProfile != currentProfile { stop() }
-            config = newConfig
-            configurationError = nil
-            testMcpReachability()
-            return true
         } catch {
             configurationError = error.localizedDescription
             return false
         }
+
+        let oldProfiles = Dictionary(
+            uniqueKeysWithValues: config.profiles.map { ($0.profileKey, $0) }
+        )
+        config = newConfig
+        configurationError = nil
+
+        // Stop profiles that were removed.
+        let removedKeys = runtimes.keys.filter { key in
+            !newConfig.profiles.contains(where: { $0.profileKey == key })
+        }
+        for key in removedKeys {
+            stop(profileKey: key)
+            runtimes.removeValue(forKey: key)
+            var statesCopy = states
+            statesCopy.removeValue(forKey: key)
+            states = statesCopy
+            var logsCopy = logsByProfile
+            logsCopy.removeValue(forKey: key)
+            logsByProfile = logsCopy
+            var reachCopy = reachabilityByProfile
+            reachCopy.removeValue(forKey: key)
+            reachabilityByProfile = reachCopy
+            var uptimeCopy = uptimesByProfile
+            uptimeCopy.removeValue(forKey: key)
+            uptimesByProfile = uptimeCopy
+        }
+
+        // Restart running profiles whose definition changed.
+        var restarts: [String] = []
+        for (key, runtime) in runtimes where runtime.process != nil {
+            guard let old = oldProfiles[key],
+                  let updated = newConfig.profiles.first(where: { $0.profileKey == key }),
+                  old != updated else { continue }
+            restarts.append(key)
+        }
+
+        testMcpReachability()
+        for key in restarts { restart(profileKey: key) }
+        return true
     }
 
     public func selectProfile(key: String) {
@@ -107,6 +158,7 @@ public class TunnelProcessManager: ObservableObject {
 
     public func deleteProfile(key: String) {
         guard config.profiles.count > 1 else { return }
+        stop(profileKey: key)
         var updated = config
         updated.profiles.removeAll(where: { $0.profileKey == key })
         if updated.activeProfileKey == key, let first = updated.profiles.first {
@@ -115,44 +167,111 @@ public class TunnelProcessManager: ObservableObject {
         updateConfig(updated)
     }
 
-    public var dashboardURL: URL? {
-        guard state == .running else { return nil }
-        return healthBaseURL?.appendingPathComponent("ui")
+    // MARK: - Per-profile state
+
+    public func state(for key: String) -> TunnelState {
+        states[key] ?? .stopped
     }
 
-    private var healthBaseURL: URL? {
-        guard let file = runDirectory?.appendingPathComponent("health-url"),
-              let address = try? String(contentsOf: file, encoding: .utf8),
-              let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
-              url.scheme == "http", url.host == "127.0.0.1", url.port != nil else { return nil }
-        return url
+    public func logs(for key: String) -> [String] {
+        logsByProfile[key] ?? []
     }
+
+    public func isMcpReachable(for key: String) -> Bool? {
+        reachabilityByProfile[key]
+    }
+
+    public func uptime(for key: String) -> Int {
+        uptimesByProfile[key] ?? 0
+    }
+
+    public func isRunning(_ key: String) -> Bool {
+        runtimes[key]?.process != nil
+    }
+
+    public var runningProfileKeys: [String] {
+        config.profiles.map(\.profileKey).filter { isRunning($0) }
+    }
+
+    // Legacy accessors for the active profile, used by the status card.
+    public var state: TunnelState { state(for: config.activeProfileKey) }
+
+    public var activeStatePublisher: AnyPublisher<TunnelState, Never> {
+        Publishers.CombineLatest($states, $config)
+            .map { states, config in states[config.activeProfileKey] ?? .stopped }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
+    public var logs: [String] { logs(for: config.activeProfileKey) }
+    public var isMcpReachable: Bool? { isMcpReachable(for: config.activeProfileKey) }
+    public var uptimeSeconds: Int { uptime(for: config.activeProfileKey) }
+
+    private func setState(_ value: TunnelState, for key: String) {
+        var copy = states
+        copy[key] = value
+        states = copy
+    }
+
+    private func setReachability(_ value: Bool?, for key: String) {
+        var copy = reachabilityByProfile
+        if let value {
+            copy[key] = value
+        } else {
+            copy.removeValue(forKey: key)
+        }
+        reachabilityByProfile = copy
+    }
+
+    // MARK: - Lifecycle
 
     public func start() {
-        guard process == nil else { return }
-        let profile = currentProfile
+        start(profileKey: config.activeProfileKey)
+    }
+
+    public func start(profileKey key: String) {
+        guard let profile = profile(for: key) else { return }
+        let runtime = runtimes[key] ?? Runtime(key: key)
+        runtimes[key] = runtime
+        guard runtime.process == nil else { return }
         guard canSaveConfiguration else {
-            state = .error(configurationError ?? "Saved configuration is unavailable.")
+            setState(.error(configurationError ?? "Saved configuration is unavailable."), for: key)
             return
         }
         guard let endpoint = profile.endpoint, (0...65535).contains(profile.healthPort),
               !profile.tunnelId.isEmpty, !profile.apiKey.isEmpty else {
-            state = .error("Enter a tunnel ID, runtime API key, loopback HTTP or HTTPS MCP URL, and valid health port.")
+            setState(
+                .error("Enter a tunnel ID, runtime API key, loopback HTTP or HTTPS MCP URL, and valid health port."),
+                for: key
+            )
+            return
+        }
+        if let conflict = config.profiles.first(where: {
+            $0.profileKey != key && $0.healthPort == profile.healthPort && isRunning($0.profileKey)
+        }) {
+            setState(
+                .error("Health port \(profile.healthPort) is already used by '\(conflict.name)'."),
+                for: key
+            )
             return
         }
         guard let binary = TunnelBinaryManager.shared.resolvedBinaryURL else {
-            state = .error("The bundled tunnel-client executable is missing.")
+            setState(.error("The bundled tunnel-client executable is missing."), for: key)
             return
         }
 
-        state = .starting
-        stopRequested = false
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("MCP Tunnel-\(UUID())", isDirectory: true)
+        setState(.starting, for: key)
+        runtime.stopRequested = false
+        runtime.pendingRestart = false
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MCP Tunnel-\(UUID())", isDirectory: true)
 
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
-                                                   attributes: [.posixPermissions: 0o700])
-            runDirectory = directory
+            try FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: false,
+                attributes: [.posixPermissions: 0o700]
+            )
+            runtime.runDirectory = directory
             let configFile = directory.appendingPathComponent("config.yaml")
             try Data("config_version: 1\n".utf8).write(to: configFile)
 
@@ -185,18 +304,18 @@ public class TunnelProcessManager: ObservableObject {
                 environment["MCP_DISCOVERY_EXTRA_HEADERS"] = reference
             }
             child.environment = environment
+            runtime.secrets = [profile.apiKey, bearerToken]
 
             let pipe = Pipe()
             child.standardOutput = pipe
             child.standardError = pipe
-            stdoutPipe = pipe
-            logBuffer.removeAll()
-            pipe.fileHandleForReading.readabilityHandler = { [weak self, weak child] handle in
+            runtime.stdoutPipe = pipe
+            runtime.logBuffer.removeAll()
+            pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let bytes = handle.availableData
                 guard !bytes.isEmpty else { return }
                 DispatchQueue.main.async {
-                    guard let self = self, let child = child, self.process === child else { return }
-                    self.readLogs(bytes, secrets: [profile.apiKey, bearerToken])
+                    self?.readLogs(bytes, for: key)
                 }
             }
             child.terminationHandler = { [weak self] exited in
@@ -206,117 +325,228 @@ public class TunnelProcessManager: ObservableObject {
             }
 
             try child.run()
-            process = child
-            readyDeadline = Date().addingTimeInterval(45)
-            healthTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect().sink { [weak self] _ in
-                self?.pollHealth()
-            }
-            appendLog("[TunnelBar] Started tunnel client for '\(profile.name)'.")
+            runtime.process = child
+            runtime.readyDeadline = Date().addingTimeInterval(45)
+            ensureTicker()
+            appendLog("[TunnelBar] Started tunnel client for '\(profile.name)'.", for: key)
         } catch {
-            clearRun()
-            state = .error("Could not start tunnel-client: \(error.localizedDescription)")
+            clearRuntime(runtime)
+            setState(.error("Could not start tunnel-client: \(error.localizedDescription)"), for: key)
         }
     }
 
     public func stop() {
-        pendingRestart = false
-        guard let child = process, !stopRequested else { return }
-        stopRequested = true
-        state = .stopped
-        stopUptimeTimer()
-        healthTimer?.cancel()
-        healthRequest?.cancel()
+        stop(profileKey: config.activeProfileKey)
+    }
+
+    public func stop(profileKey key: String) {
+        guard let runtime = runtimes[key] else { return }
+        runtime.pendingRestart = false
+        runtime.healthRequest?.cancel()
+        runtime.healthRequest = nil
+        guard let child = runtime.process, !runtime.stopRequested else {
+            setState(.stopped, for: key)
+            return
+        }
+        runtime.stopRequested = true
+        setState(.stopped, for: key)
+        stopUptime(for: key)
         if child.isRunning { child.terminate() }
     }
 
     public func restart() {
-        guard process != nil else {
-            start()
+        restart(profileKey: config.activeProfileKey)
+    }
+
+    public func restart(profileKey key: String) {
+        let runtime = runtimes[key] ?? Runtime(key: key)
+        runtimes[key] = runtime
+        guard runtime.process != nil else {
+            start(profileKey: key)
             return
         }
-        stop()
-        pendingRestart = true
+        runtime.pendingRestart = true
+        stop(profileKey: key)
+    }
+
+    public func startAll() {
+        for profile in config.profiles {
+            start(profileKey: profile.profileKey)
+        }
+    }
+
+    public func startAutoStartProfiles() {
+        for profile in config.profiles where profile.autoStart {
+            guard !profile.tunnelId.isEmpty, !profile.apiKey.isEmpty, profile.endpoint != nil else { continue }
+            start(profileKey: profile.profileKey)
+        }
+    }
+
+    public func stopAll() {
+        for profile in config.profiles {
+            stop(profileKey: profile.profileKey)
+        }
     }
 
     private func processExited(_ child: Process) {
-        guard process === child else { return }
-        let restart = pendingRestart
-        pendingRestart = false
-        let expected = stopRequested
+        guard let entry = runtimes.first(where: { $0.value.process === child }) else { return }
+        let key = entry.key
+        let runtime = entry.value
+        let restart = runtime.pendingRestart
+        runtime.pendingRestart = false
+        let expected = runtime.stopRequested
         let status = child.terminationStatus
-        clearRun()
-        appendLog("[TunnelBar] Tunnel client exited with status \(status).")
-        if !expected { state = .error("Tunnel client exited. Check the logs for details.") }
-        if restart { start() }
+        clearRuntime(runtime)
+        appendLog("[TunnelBar] Tunnel client exited with status \(status).", for: key)
+        if !expected {
+            setState(.error("Tunnel client exited. Check the logs for details."), for: key)
+        } else {
+            setState(.stopped, for: key)
+        }
+        if restart { start(profileKey: key) }
     }
 
-    private func clearRun() {
-        process = nil
-        stopRequested = false
-        readyDeadline = nil
-        healthTimer?.cancel()
-        healthTimer = nil
-        healthRequest?.cancel()
-        healthRequest = nil
-        stopUptimeTimer()
-        stdoutPipe?.fileHandleForReading.readabilityHandler = nil
-        stdoutPipe = nil
-        logBuffer.removeAll()
-        if let directory = runDirectory { try? FileManager.default.removeItem(at: directory) }
-        runDirectory = nil
+    private func clearRuntime(_ runtime: Runtime) {
+        runtime.process = nil
+        runtime.stopRequested = false
+        runtime.readyDeadline = nil
+        runtime.healthRequest?.cancel()
+        runtime.healthRequest = nil
+        stopUptime(for: runtime.key)
+        runtime.stdoutPipe?.fileHandleForReading.readabilityHandler = nil
+        runtime.stdoutPipe = nil
+        runtime.logBuffer.removeAll()
+        if let directory = runtime.runDirectory {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        runtime.runDirectory = nil
+    }
+
+    // MARK: - Health
+
+    private func ensureTicker() {
+        guard ticker == nil else { return }
+        ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in
+                self?.tick()
+            }
+    }
+
+    private func tick() {
+        for (key, runtime) in runtimes {
+            guard let child = runtime.process, child.isRunning else { continue }
+            if let started = runtime.startedAt {
+                let value = Int(Date().timeIntervalSince(started))
+                if uptimesByProfile[key] != value {
+                    var copy = uptimesByProfile
+                    copy[key] = value
+                    uptimesByProfile = copy
+                }
+            }
+            pollHealth(profileKey: key, runtime: runtime)
+        }
     }
 
     public func pollHealth() {
-        guard let child = process, child.isRunning, !stopRequested, healthRequest == nil else { return }
-        if let deadline = readyDeadline, Date() > deadline {
-            stop()
-            state = .error("The tunnel did not become ready. Check your workspace, key permissions, and logs.")
+        guard let runtime = runtimes[config.activeProfileKey] else { return }
+        pollHealth(profileKey: config.activeProfileKey, runtime: runtime)
+    }
+
+    private func pollHealth(profileKey key: String, runtime: Runtime) {
+        guard let child = runtime.process, child.isRunning, !runtime.stopRequested,
+              runtime.healthRequest == nil else { return }
+        if let deadline = runtime.readyDeadline, Date() > deadline {
+            stop(profileKey: key)
+            setState(
+                .error("The tunnel did not become ready. Check your workspace, key permissions, and logs."),
+                for: key
+            )
             return
         }
-        guard let url = healthBaseURL?.appendingPathComponent("readyz") else { return }
+        guard let url = healthBaseURL(for: runtime)?.appendingPathComponent("readyz") else { return }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.timeoutInterval = 2
-        healthRequest = URLSession.shared.dataTask(with: request) { [weak self, weak child] _, response, _ in
+        runtime.healthRequest = URLSession.shared.dataTask(with: request) { [weak self] _, response, _ in
             DispatchQueue.main.async {
-                guard let self = self, let child = child, self.process === child, !self.stopRequested else { return }
-                self.healthRequest = nil
+                guard let self = self, runtime.process === child, !runtime.stopRequested else { return }
+                runtime.healthRequest = nil
                 if (response as? HTTPURLResponse)?.statusCode == 200, response?.url == url {
-                    if self.state != .running {
-                        self.state = .running
-                        self.readyDeadline = nil
-                        self.startTimestamp = Date()
-                        self.startUptimeTimer()
+                    if self.state(for: key) != .running {
+                        self.setState(.running, for: key)
+                        runtime.readyDeadline = nil
+                        runtime.startedAt = Date()
+                        var copy = self.uptimesByProfile
+                        copy[key] = 0
+                        self.uptimesByProfile = copy
                     }
-                } else if self.state == .running {
-                    self.state = .starting
-                    self.readyDeadline = Date().addingTimeInterval(45)
-                    self.stopUptimeTimer()
+                } else if self.state(for: key) == .running {
+                    self.setState(.starting, for: key)
+                    runtime.readyDeadline = Date().addingTimeInterval(45)
+                    runtime.startedAt = nil
+                    self.stopUptime(for: key)
                 }
             }
         }
-        healthRequest?.resume()
+        runtime.healthRequest?.resume()
     }
 
+    public var dashboardURL: URL? {
+        dashboardURL(profileKey: config.activeProfileKey)
+    }
+
+    public func dashboardURL(profileKey key: String) -> URL? {
+        guard state(for: key) == .running, let runtime = runtimes[key] else { return nil }
+        return healthBaseURL(for: runtime)?.appendingPathComponent("ui")
+    }
+
+    private func healthBaseURL(for runtime: Runtime) -> URL? {
+        guard let file = runtime.runDirectory?.appendingPathComponent("health-url"),
+              let address = try? String(contentsOf: file, encoding: .utf8),
+              let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme == "http", url.host == "127.0.0.1", url.port != nil else { return nil }
+        return url
+    }
+
+    // MARK: - Reachability
+
     public func testMcpReachability() {
-        reachabilityRequest?.cancel()
+        testMcpReachability(profileKey: config.activeProfileKey)
+    }
+
+    public func testMcpReachability(profileKey key: String) {
+        reachabilityRequests[key]?.cancel()
         let generation = UUID()
-        reachabilityGeneration = generation
-        isMcpReachable = nil
-        guard let url = currentProfile.endpoint else {
-            isMcpReachable = false
+        reachabilityGenerations[key] = generation
+        setReachability(nil, for: key)
+        guard let profile = profile(for: key), let url = profile.endpoint else {
+            setReachability(false, for: key)
             return
         }
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
         request.timeoutInterval = 2
-        reachabilityRequest = URLSession.shared.dataTask(with: request) { [weak self] _, response, _ in
+        let task = URLSession.shared.dataTask(with: request) { [weak self] _, response, _ in
             DispatchQueue.main.async {
-                guard let self = self, self.reachabilityGeneration == generation else { return }
-                self.isMcpReachable = response is HTTPURLResponse
+                guard let self = self,
+                      self.reachabilityGenerations[key] == generation else { return }
+                self.setReachability(response is HTTPURLResponse, for: key)
             }
         }
-        reachabilityRequest?.resume()
+        reachabilityRequests[key] = task
+        task.resume()
     }
+
+    // MARK: - Uptime
+
+    private func stopUptime(for key: String) {
+        if uptimesByProfile[key] != nil {
+            var copy = uptimesByProfile
+            copy.removeValue(forKey: key)
+            uptimesByProfile = copy
+        }
+    }
+
+    // MARK: - Edits token
 
     private func readEditsBearerToken() -> String? {
         let query: [String: Any] = [
@@ -331,51 +561,51 @@ public class TunnelProcessManager: ObservableObject {
         return String(data: data, encoding: .utf8)
     }
 
-    private func readLogs(_ bytes: Data, secrets: [String]) {
-        logBuffer.append(bytes)
-        while let newline = logBuffer.firstIndex(of: 10) {
-            let line = logBuffer[..<newline]
+    // MARK: - Logs
+
+    private func readLogs(_ bytes: Data, for key: String) {
+        guard let runtime = runtimes[key] else { return }
+        runtime.logBuffer.append(bytes)
+        while let newline = runtime.logBuffer.firstIndex(of: 10) {
+            let line = runtime.logBuffer[..<newline]
             if line.count <= 16_384 {
                 var value = String(decoding: line, as: UTF8.self)
-                for secret in secrets where !secret.isEmpty {
+                for secret in runtime.secrets where !secret.isEmpty {
                     value = value.replacingOccurrences(of: secret, with: "[redacted]")
                 }
-                appendLog(value)
+                appendLog(value, for: key)
             }
-            logBuffer.removeSubrange(...newline)
+            runtime.logBuffer.removeSubrange(...newline)
         }
-        if logBuffer.count > 16_384 {
+        if runtime.logBuffer.count > 16_384 {
             // Suppress the remainder of an overlong line, including split secrets.
-            logBuffer = Data(repeating: 32, count: 16_385)
+            runtime.logBuffer = Data(repeating: 32, count: 16_385)
         }
-    }
-
-    private func startUptimeTimer() {
-        uptimeTimer?.cancel()
-        uptimeTimer = Timer.publish(every: 1.0, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                guard let self = self, let start = self.startTimestamp else { return }
-                self.uptimeSeconds = Int(Date().timeIntervalSince(start))
-            }
-    }
-
-    private func stopUptimeTimer() {
-        uptimeTimer?.cancel()
-        uptimeTimer = nil
-        startTimestamp = nil
-        uptimeSeconds = 0
     }
 
     public func appendLog(_ message: String) {
+        appendLog(message, for: config.activeProfileKey)
+    }
+
+    public func appendLog(_ message: String, for key: String) {
         let timestamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
-        logs.append("[\(timestamp)] \(message)")
-        if logs.count > 1000 {
-            logs.removeFirst(logs.count - 1000)
+        var copy = logsByProfile
+        var lines = copy[key] ?? []
+        lines.append("[\(timestamp)] \(message)")
+        if lines.count > 1000 {
+            lines.removeFirst(lines.count - 1000)
         }
+        copy[key] = lines
+        logsByProfile = copy
     }
 
     public func clearLogs() {
-        logs.removeAll()
+        clearLogs(profileKey: config.activeProfileKey)
+    }
+
+    public func clearLogs(profileKey key: String) {
+        var copy = logsByProfile
+        copy.removeValue(forKey: key)
+        logsByProfile = copy
     }
 }

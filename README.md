@@ -65,7 +65,7 @@ cp .env.example .env     # set OPENCODE_DEFAULT_DIRECTORY and OPENCODE_MODEL
 ./service.sh install     # starts at login and restarts on failure
 ```
 
-Then add `http://127.0.0.1:19503/mcp` as a new MCP Tunnel app profile (the onboarding also has an **OpenCode Agent** preset). `.env` and logs live outside git under `~/Library/Logs/opencode-bridge/`. See [tools/opencode-bridge/README.md](tools/opencode-bridge/README.md) for configuration, security notes, and troubleshooting.
+Then add `http://127.0.0.1:19503/mcp` as a new MCP Tunnel app profile (the onboarding also has an **OpenCode Agent** preset). Multiple tunnels can run at once; each profile has its own start/stop and status. For bridge profiles, **Workspace Folders** in the profile editor controls which directories the bridge may touch — changes apply live. `.env` and logs live outside git under `~/Library/Logs/opencode-bridge/`. See [tools/opencode-bridge/README.md](tools/opencode-bridge/README.md) for configuration, security notes, and troubleshooting.
 
 ### Sign, Notarize & Package Release
 

@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, resolve, sep } from "node:path";
+import { bridgeConfigPath, readBridgeConfig, watchBridgeConfig } from "./bridgeConfig.mjs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
@@ -26,32 +27,34 @@ function readNumber(name, fallback) {
   return value;
 }
 
-function parseAllowedDirectories(value, defaultDirectory) {
-  const raw = (value || "").trim();
-  const entries = raw ? raw.split(":").map((entry) => entry.trim()).filter(Boolean) : [defaultDirectory];
+function canonicalizeRoots(entries, label) {
   const allowed = [];
   for (const entry of entries) {
-    if (!isAbsolute(entry)) {
-      throw new Error(`OPENCODE_ALLOWED_DIRECTORIES entries must be absolute paths: "${entry}"`);
+    if (typeof entry !== "string" || !entry.trim()) continue;
+    const value = entry.trim();
+    if (!isAbsolute(value)) {
+      log(`warning: ${label} entry is not absolute, skipping: ${value}`);
+      continue;
     }
-    let canonical;
     try {
-      canonical = realpathSync(entry);
+      const canonical = realpathSync(value);
+      if (!statSync(canonical).isDirectory()) {
+        log(`warning: ${label} entry is not a directory, skipping: ${value}`);
+        continue;
+      }
+      if (!allowed.includes(canonical)) allowed.push(canonical);
     } catch {
-      log(`warning: allowed directory does not exist, skipping: ${entry}`);
-      continue;
+      log(`warning: ${label} entry does not exist, skipping: ${value}`);
     }
-    if (!statSync(canonical).isDirectory()) {
-      log(`warning: allowed directory is not a directory, skipping: ${entry}`);
-      continue;
-    }
-    if (!allowed.includes(canonical)) allowed.push(canonical);
   }
-  if (!allowed.length) {
-    throw new Error(
-      "OPENCODE_ALLOWED_DIRECTORIES does not contain any existing directories",
-    );
-  }
+  return allowed;
+}
+
+function withDefaultRoot(allowed, defaultDirectory) {
+  const covered = allowed.some(
+    (root) => defaultDirectory === root || defaultDirectory.startsWith(`${root}${sep}`),
+  );
+  if (!covered) allowed.unshift(defaultDirectory);
   return allowed;
 }
 
@@ -72,16 +75,30 @@ function loadConfig() {
     throw new Error(`OPENCODE_DEFAULT_DIRECTORY is not a directory: ${requestedDefault}`);
   }
   const defaultDirectory = realpathSync(requestedDefault);
-  const allowedDirectories = parseAllowedDirectories(
-    process.env.OPENCODE_ALLOWED_DIRECTORIES,
+  const rawEnvRoots = (process.env.OPENCODE_ALLOWED_DIRECTORIES || "")
+    .split(":")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const envAllowedDirectories = canonicalizeRoots(
+    rawEnvRoots,
+    "OPENCODE_ALLOWED_DIRECTORIES",
+  );
+  const fileRoots = readBridgeConfig();
+  const fileConfigured = fileRoots !== null;
+  const source = fileConfigured
+    ? (fileRoots.length ? fileRoots : [defaultDirectory])
+    : envAllowedDirectories.length
+      ? envAllowedDirectories
+      : [defaultDirectory];
+  const allowedDirectories = withDefaultRoot(
+    canonicalizeRoots(
+      source,
+      fileConfigured ? `bridge config ${bridgeConfigPath()}` : "OPENCODE_ALLOWED_DIRECTORIES",
+    ),
     defaultDirectory,
   );
-  if (
-    !allowedDirectories.some(
-      (root) => defaultDirectory === root || defaultDirectory.startsWith(`${root}${sep}`),
-    )
-  ) {
-    allowedDirectories.unshift(defaultDirectory);
+  if (!allowedDirectories.length) {
+    throw new Error("No usable workspace directories are configured");
   }
 
   return {
@@ -95,6 +112,8 @@ function loadConfig() {
     opencodeBin: process.env.OPENCODE_BIN || "opencode",
     defaultDirectory,
     allowedDirectories,
+    envAllowedDirectories,
+    bridgeConfigPath: bridgeConfigPath(),
     defaultModel: process.env.OPENCODE_MODEL || undefined,
     defaultAgent: process.env.OPENCODE_AGENT || undefined,
     promptTimeoutMs: readNumber("OPENCODE_PROMPT_TIMEOUT_MS", 45_000),
@@ -143,6 +162,20 @@ async function main() {
 
   const api = await supervisor.start();
   const ctx = { config, supervisor, api };
+
+  const stopWatchingConfig = watchBridgeConfig((roots) => {
+    const fallback = config.envAllowedDirectories.length
+      ? config.envAllowedDirectories
+      : [config.defaultDirectory];
+    const next = withDefaultRoot(
+      canonicalizeRoots(roots ?? fallback, roots ? "bridge config" : "OPENCODE_ALLOWED_DIRECTORIES"),
+      config.defaultDirectory,
+    );
+    if (!next.length) return;
+    config.allowedDirectories = next;
+    log(`allowed workspace roots updated: ${next.join(", ")}`);
+  });
+  process.on("exit", () => stopWatchingConfig());
 
   const serverInstructions = instructions(ctx);
   const buildMcpServer = () => {
@@ -377,6 +410,7 @@ async function main() {
     log(`listening on http://${config.mcpHost}:${config.mcpPort}/mcp`);
     log(`workspace: ${config.defaultDirectory}`);
     log(`model: ${config.defaultModel || "(OpenCode default)"}`);
+    log(`allowed roots: ${config.allowedDirectories.join(", ")}`);
     log(
       config.mcpToken
         ? "bearer token: required (OPENCODE_BRIDGE_TOKEN is set)"

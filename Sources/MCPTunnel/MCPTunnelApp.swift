@@ -24,7 +24,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         let config = TunnelProcessManager.shared.config
         if config.hasCompletedOnboarding && config.autoStartOnLaunch {
-            TunnelProcessManager.shared.start()
+            TunnelProcessManager.shared.startAutoStartProfiles()
         }
 
         // Always show the appropriate window on launch so the user sees the app opened immediately

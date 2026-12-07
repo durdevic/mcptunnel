@@ -15,6 +15,8 @@ public struct SettingsView: View {
     @State private var mcpBearerToken: String = ""
     @State private var healthPort: String = ""
     @State private var iconName: String = "app.badge.fill"
+    @State private var autoStart: Bool = true
+    @State private var bridgeFolders: [String] = []
 
     // Global settings
     @State private var autoStartOnLaunch: Bool = false
@@ -25,6 +27,7 @@ public struct SettingsView: View {
     @State private var saveSuccessMessage: String? = nil
     @State private var formError: String?
     @State private var logFilter: String = ""
+    @State private var logProfileKey: String = ""
     @State private var autoScrollLogs: Bool = true
     @State private var showingAddProfileSheet: Bool = false
 
@@ -154,6 +157,7 @@ public struct SettingsView: View {
         .frame(minWidth: 640, minHeight: 560)
         .onAppear {
             selectedProfileKey = manager.config.activeProfileKey
+            if logProfileKey.isEmpty { logProfileKey = manager.config.activeProfileKey }
             loadProfileFields(for: manager.currentProfile)
         }
     }
@@ -176,26 +180,41 @@ public struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(manager.state.title)
                         .font(.title2.bold())
-                    Text("Active App: \(manager.currentProfile.name)")
+                    Text("Selected App: \(manager.currentProfile.name)")
                         .font(.subheadline)
+                        .foregroundColor(.secondary)
+                    Text("\(manager.runningProfileKeys.count) of \(manager.config.profiles.count) tunnels running")
+                        .font(.caption)
                         .foregroundColor(.secondary)
                 }
 
                 Spacer()
 
-                if manager.state == .running {
-                    Button(action: { manager.stop() }) {
-                        Label("Stop Tunnel", systemImage: "stop.fill")
-                            .foregroundColor(.red)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if manager.state == .running {
+                        Button(action: { manager.stop() }) {
+                            Label("Stop Tunnel", systemImage: "stop.fill")
+                                .foregroundColor(.red)
+                        }
+                        .controlSize(.large)
+                    } else {
+                        Button(action: { manager.start() }) {
+                            Label(manager.state == .starting ? "Connecting..." : "Start Tunnel", systemImage: "play.fill")
+                        }
+                        .controlSize(.large)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(manager.state == .starting)
                     }
-                    .controlSize(.large)
-                } else {
-                    Button(action: { manager.start() }) {
-                        Label(manager.state == .starting ? "Connecting..." : "Start Tunnel", systemImage: "play.fill")
+                    if manager.config.profiles.count > 1 {
+                        HStack(spacing: 10) {
+                            Button("Start All") { manager.startAll() }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                            Button("Stop All") { manager.stopAll() }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                        }
                     }
-                    .controlSize(.large)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(manager.state == .starting)
                 }
             }
             .padding()
@@ -335,10 +354,14 @@ public struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(p.name)
                                     .font(.system(size: 12, weight: .medium))
-                                Text(":\(p.healthPort)")
+                                Text(manager.isRunning(p.profileKey) ? "Running" : ":\(p.healthPort)")
                                     .font(.system(size: 10, design: .monospaced))
-                                    .foregroundColor(.secondary)
+                                    .foregroundColor(manager.isRunning(p.profileKey) ? .green : .secondary)
                             }
+                            Spacer()
+                            Circle()
+                                .fill(color(for: manager.state(for: p.profileKey)))
+                                .frame(width: 6, height: 6)
                         }
                         .tag(p.profileKey)
                     }
@@ -352,8 +375,12 @@ public struct SettingsView: View {
 
                 if manager.config.profiles.count > 1 {
                     Button(role: .destructive, action: {
-                        manager.deleteProfile(key: selectedProfileKey)
+                        let deletedKey = selectedProfileKey
+                        manager.deleteProfile(key: deletedKey)
                         selectedProfileKey = manager.config.activeProfileKey
+                        if logProfileKey == deletedKey {
+                            logProfileKey = manager.config.activeProfileKey
+                        }
                         loadProfileFields(for: manager.currentProfile)
                     }) {
                         Label("Remove App", systemImage: "trash")
@@ -514,10 +541,58 @@ public struct SettingsView: View {
                                     .frame(width: 120)
                             }
                         }
+
+                        Toggle("Start this tunnel when MCP Tunnel launches", isOn: $autoStart)
+                            .font(.caption)
                     }
                     .padding()
                     .background(Color(NSColor.controlBackgroundColor))
                     .cornerRadius(10)
+
+                    if editingBridgeProfile {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Workspace Folders")
+                                .font(.headline)
+                            Text("Folders ChatGPT may read, edit, and run commands in through the OpenCode bridge. Changes apply live. The bridge's default workspace from .env is always allowed.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+
+                            if bridgeFolders.isEmpty {
+                                Text("Using the bridge default from .env")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            } else {
+                                ForEach(bridgeFolders, id: \.self) { folder in
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "folder.fill")
+                                            .foregroundColor(.accentColor)
+                                        Text(folder)
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Spacer()
+                                        Button {
+                                            updateBridgeFolders(bridgeFolders.filter { $0 != folder })
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundColor(.secondary)
+                                        }
+                                        .buttonStyle(.borderless)
+                                    }
+                                }
+                            }
+
+                            Button {
+                                chooseBridgeFolders()
+                            } label: {
+                                Label("Add Folder…", systemImage: "folder.badge.plus")
+                            }
+                            .buttonStyle(.link)
+                        }
+                        .padding()
+                        .background(Color(NSColor.controlBackgroundColor))
+                        .cornerRadius(10)
+                    }
 
                     // General & Background Behavior Card
                     VStack(alignment: .leading, spacing: 10) {
@@ -620,7 +695,8 @@ public struct SettingsView: View {
                         mcpServerUrl: newUrl,
                         mcpBearerToken: "",
                         healthPort: port,
-                        iconName: newIcon.isEmpty ? "app.badge.fill" : newIcon
+                        iconName: newIcon.isEmpty ? "app.badge.fill" : newIcon,
+                        autoStart: true
                     )
                     guard manager.addProfile(newProf) else { return }
                     selectedProfileKey = newProf.profileKey
@@ -639,6 +715,14 @@ public struct SettingsView: View {
     private var logsTab: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
+                Picker("Profile", selection: $logProfileKey) {
+                    ForEach(manager.config.profiles) { p in
+                        Text(p.name).tag(p.profileKey)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 150)
+
                 TextField("Filter logs...", text: $logFilter)
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 240)
@@ -649,13 +733,13 @@ public struct SettingsView: View {
                 Spacer()
 
                 Button("Copy All") {
-                    let fullText = manager.logs.joined(separator: "\n")
+                    let fullText = manager.logs(for: logProfileKey).joined(separator: "\n")
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(fullText, forType: .string)
                 }
 
                 Button("Clear") {
-                    manager.clearLogs()
+                    manager.clearLogs(profileKey: logProfileKey)
                 }
             }
 
@@ -675,7 +759,7 @@ public struct SettingsView: View {
                 }
                 .background(Color.black.opacity(0.9))
                 .cornerRadius(8)
-                .onChange(of: manager.logs.count) { _ in
+                .onChange(of: manager.logs(for: logProfileKey).count) { _ in
                     if autoScrollLogs && !filteredLogs.isEmpty {
                         proxy.scrollTo(filteredLogs.count - 1, anchor: .bottom)
                     }
@@ -706,10 +790,63 @@ public struct SettingsView: View {
     }
 
     private var filteredLogs: [String] {
+        let lines = manager.logs(for: logProfileKey)
         if logFilter.isEmpty {
-            return manager.logs
+            return lines
         }
-        return manager.logs.filter { $0.localizedCaseInsensitiveContains(logFilter) }
+        return lines.filter { $0.localizedCaseInsensitiveContains(logFilter) }
+    }
+
+    private func color(for state: TunnelState) -> Color {
+        switch state {
+        case .running: return .green
+        case .starting: return .yellow
+        case .stopped, .error: return .red
+        }
+    }
+
+    private var editingBridgeProfile: Bool {
+        if selectedProfileKey == "opencode" { return true }
+        guard let parts = URLComponents(string: mcpServerUrl),
+              let host = parts.host?.lowercased() else { return false }
+        let loopback = ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host)
+        return loopback && parts.port == 19503
+    }
+
+    private func chooseBridgeFolders() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.canCreateDirectories = false
+        panel.prompt = "Allow Folder"
+        guard panel.runModal() == .OK else { return }
+        let paths = panel.urls.map { $0.resolvingSymlinksInPath().path }
+        updateBridgeFolders(bridgeFolders + paths)
+    }
+
+    private func updateBridgeFolders(_ folders: [String]) {
+        var seen = Set<String>()
+        let clean = folders
+            .filter { FileManager.default.fileExists(atPath: $0) }
+            .filter { seen.insert($0).inserted }
+            .sorted()
+
+        do {
+            try BridgeConfiguration.write(allowedDirectories: clean)
+        } catch {
+            formError = "Could not write bridge configuration: \(error.localizedDescription)"
+            return
+        }
+
+        var updated = manager.config
+        updated.bridgeAllowedDirectories = clean
+        guard manager.updateConfig(updated) else { return }
+        bridgeFolders = clean
+        saveSuccessMessage = "Workspace folders updated."
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+            saveSuccessMessage = nil
+        }
     }
 
     private func colorForLog(_ line: String) -> Color {
@@ -730,6 +867,10 @@ public struct SettingsView: View {
         mcpBearerToken = profile.mcpBearerToken
         healthPort = String(profile.healthPort)
         iconName = profile.iconName
+        autoStart = profile.autoStart
+        bridgeFolders = manager.config.bridgeAllowedDirectories.isEmpty
+            ? BridgeConfiguration.read()
+            : manager.config.bridgeAllowedDirectories
         showMenuBarIcon = manager.config.showMenuBarIcon
         autoStartOnLaunch = manager.config.autoStartOnLaunch
     }
@@ -748,7 +889,8 @@ public struct SettingsView: View {
             mcpServerUrl: mcpServerUrl.trimmingCharacters(in: .whitespacesAndNewlines),
             mcpBearerToken: mcpBearerToken.trimmingCharacters(in: .whitespacesAndNewlines),
             healthPort: port,
-            iconName: iconName.trimmingCharacters(in: .whitespacesAndNewlines)
+            iconName: iconName.trimmingCharacters(in: .whitespacesAndNewlines),
+            autoStart: autoStart
         )
 
         guard updatedProfile.endpoint != nil else {
@@ -760,11 +902,7 @@ public struct SettingsView: View {
         newConfig.profiles[index] = updatedProfile
         newConfig.showMenuBarIcon = showMenuBarIcon
         newConfig.autoStartOnLaunch = autoStartOnLaunch
-        let shouldRestart = manager.state == .running
-            && selectedProfileKey == manager.currentProfile.profileKey
-            && updatedProfile != manager.currentProfile
         guard manager.updateConfig(newConfig) else { return }
-        if shouldRestart { manager.restart() }
 
         saveSuccessMessage = "Saved profile '\(updatedProfile.name)'!"
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {

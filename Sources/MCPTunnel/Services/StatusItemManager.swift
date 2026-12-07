@@ -39,7 +39,7 @@ public class StatusItemManager: NSObject {
         self.popover = popover
 
         // Observe manager state for icon updates
-        TunnelProcessManager.shared.$state
+        TunnelProcessManager.shared.activeStatePublisher
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updateIcon()
