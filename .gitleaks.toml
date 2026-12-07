@@ -1,0 +1,11 @@
+[extend]
+useDefault = true
+
+# The repo only contains placeholders. Keep this list narrow: never allowlist
+# source files that could legitimately contain credentials.
+[allowlist]
+description = "Documentation and example files contain placeholders only"
+paths = [
+  '''tools/opencode-bridge/\.env\.example''',
+  '''tools/opencode-bridge/README\.md''',
+]
