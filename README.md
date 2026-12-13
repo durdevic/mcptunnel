@@ -54,6 +54,39 @@ Some plans share a [usage allowance with Codex](https://help.openai.com/en/artic
 ```
 Creates a universal, locally signed app at dist/MCPTunnel.app. Pass an unused absolute .app path to pick a different location. Both architectures use pinned OpenAI helper artifacts verified by SHA-256.
 
+> [!IMPORTANT]
+> `build_app.sh` falls back to an old default version. Pass `APP_VERSION` and
+> `APP_BUILD_NUMBER` above the current published release, otherwise the in-app
+> updater will offer to replace your build with the released version.
+
+### Update the app on this Mac
+
+```bash
+./install_local.sh                  # build next patch, sign, install, launch
+./install_local.sh --version 1.2.0  # explicit version
+./install_local.sh --build-only     # build into dist/ without touching /Applications
+```
+
+The script derives the version from the newest `v*` tag (tag `v1.1.0` → builds
+`1.1.1`), signs with your Developer ID (`CODESIGN_IDENTITY` overrides the
+auto-detected identity), quits the running app, keeps the previous build at
+`/Applications/MCPTunnel-<old version>.app`, installs, verifies the signature and
+relaunches. Running tunnels drop when the app quits; start the ones you need again
+from **Status → Tunnels** (auto-start profiles reconnect on their own).
+
+### Run several tunnels, and choose which ones start
+
+Every app profile keeps its own start/stop control. In **Status → Tunnels** you can
+tick the apps you want and use **Start Selected (n)** / **Stop Selected**, or press
+**Select All / None**; the checklist is pre-seeded from profiles with auto-start on.
+The menu bar popover shows the same per-profile ▶/■ toggle on each chip, so you never
+have to start everything to reach one app.
+
+To set this up on a second Mac, or for a second ChatGPT account, follow
+[SETUP.md](SETUP.md) — it covers tunnel creation, profile fields, health-port rules,
+bridge configuration, the ChatGPT plugin step, and the failure modes that are easy
+to hit.
+
 ### Let ChatGPT edit code with OpenCode
 
 `tools/opencode-bridge/` is a small MCP server that exposes a local [OpenCode](https://opencode.ai) agent. Point an MCP Tunnel profile at it and ChatGPT can edit files directly (no OpenCode model calls) or delegate multi-step coding tasks to OpenCode and review the resulting diff.
@@ -140,6 +173,17 @@ MCPTunnel/
 ---
 
 ## 💡 Troubleshooting & FAQ
+
+### "Tunnel client not connected" / ChatGPT says the app setup was rate limited
+Start the tunnel first: the app being open is not enough, and there is no CLI to
+start it. Then retry the ChatGPT plugin only after the profile dot is green —
+custom app creation is rate limited, and a failed setup attempt restarts the
+cooldown (wait 5–10 minutes). See [SETUP.md](SETUP.md#10-troubleshooting).
+
+### macOS asks for Keychain access after a local build
+Locally built or re-signed binaries have a different signature than the notarized
+release, so macOS asks once for the profile credentials stored in Keychain. Choose
+**Always Allow**.
 
 ### Edits (MetaPilot) returns `403 Forbidden` / MCP initialize fails
 The macOS Edits app frequently regenerates/rotates its local MCP access token (after app restarts, updates, or Mac reboots). When this happens, OpenAI's tunnel connects to OpenAI servers, but calls to your local Edits server will fail with:

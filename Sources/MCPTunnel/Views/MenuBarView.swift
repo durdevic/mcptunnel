@@ -84,30 +84,7 @@ public struct MenuBarView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(manager.config.profiles) { p in
-                            let isSelected = p.profileKey == manager.currentProfile.profileKey
-                            Button(action: {
-                                manager.selectProfile(key: p.profileKey)
-                            }) {
-                                HStack(spacing: 4) {
-                                    Circle()
-                                        .fill(color(for: manager.state(for: p.profileKey)))
-                                        .frame(width: 5, height: 5)
-                                    Image(systemName: p.iconName)
-                                        .font(.system(size: 10))
-                                    Text(p.name)
-                                        .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(isSelected ? Color.accentColor.opacity(0.2) : Color(NSColor.controlBackgroundColor))
-                                .foregroundColor(isSelected ? .accentColor : .primary)
-                                .cornerRadius(6)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 1)
-                                )
-                            }
-                            .buttonStyle(.plain)
+                            profileChip(for: p)
                         }
                     }
                 }
@@ -117,15 +94,10 @@ public struct MenuBarView: View {
                         .font(.system(size: 10))
                         .foregroundColor(.secondary)
                     Spacer()
-                    if manager.runningProfileKeys.count == manager.config.profiles.count {
-                        Button("Stop All") { manager.stopAll() }
-                            .buttonStyle(.link)
-                            .font(.system(size: 10))
-                    } else {
-                        Button("Start All") { manager.startAll() }
-                            .buttonStyle(.link)
-                            .font(.system(size: 10))
-                    }
+                    Button("Stop All") { manager.stopAll() }
+                        .buttonStyle(.link)
+                        .font(.system(size: 10))
+                        .disabled(manager.runningProfileKeys.isEmpty)
                 }
             }
 
@@ -262,6 +234,54 @@ public struct MenuBarView: View {
         }
         .padding(14)
         .frame(width: 300)
+    }
+
+    @ViewBuilder
+    private func profileChip(for profile: AppProfile) -> some View {
+        let isSelected = profile.profileKey == manager.currentProfile.profileKey
+        let isRunning = manager.isRunning(profile.profileKey)
+        HStack(spacing: 4) {
+            Button(action: {
+                manager.selectProfile(key: profile.profileKey)
+            }) {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(color(for: manager.state(for: profile.profileKey)))
+                        .frame(width: 5, height: 5)
+                    Image(systemName: profile.iconName)
+                        .font(.system(size: 10))
+                    Text(profile.name)
+                        .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Select \(profile.name)")
+
+            Button(action: {
+                if isRunning {
+                    manager.stop(profileKey: profile.profileKey)
+                } else {
+                    manager.start(profileKey: profile.profileKey)
+                }
+            }) {
+                Image(systemName: isRunning ? "stop.fill" : "play.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundColor(isRunning ? .red : .green)
+                    .frame(width: 12, height: 12)
+            }
+            .buttonStyle(.plain)
+            .help(isRunning ? "Stop \(profile.name)" : "Start \(profile.name)")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(isSelected ? Color.accentColor.opacity(0.2) : Color(NSColor.controlBackgroundColor))
+        .foregroundColor(isSelected ? .accentColor : .primary)
+        .cornerRadius(6)
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 1)
+        )
     }
 
     private var statusPill: some View {

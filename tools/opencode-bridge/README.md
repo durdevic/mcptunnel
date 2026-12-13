@@ -37,6 +37,15 @@ npm start
 
 Or copy `.env.example` to `.env` and run `npm run start:env`.
 
+> **Quote values that contain spaces.** `service.sh` loads `.env` with bash, so an
+> unquoted path such as `OPENCODE_DEFAULT_DIRECTORY=/Users/you/My Repo` runs
+> `Repo` as a command and `./service.sh install` fails with `command not found`.
+> Quoted values are read correctly by both bash and `node --env-file`.
+>
+> **Running a second bridge?** Give it its own `OPENCODE_BRIDGE_PORT` (e.g. `19505`)
+> **and** its own `OPENCODE_PORT` (e.g. `4098`), plus a separate LaunchAgent label —
+> `service.sh` manages one instance.
+
 You should see:
 
 ```

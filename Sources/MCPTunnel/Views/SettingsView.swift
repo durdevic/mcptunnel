@@ -30,6 +30,7 @@ public struct SettingsView: View {
     @State private var logProfileKey: String = ""
     @State private var autoScrollLogs: Bool = true
     @State private var showingAddProfileSheet: Bool = false
+    @State private var selectedTunnelKeys: Set<String> = []
 
     // New profile sheet fields
     @State private var newName: String = ""
@@ -159,6 +160,13 @@ public struct SettingsView: View {
             selectedProfileKey = manager.config.activeProfileKey
             if logProfileKey.isEmpty { logProfileKey = manager.config.activeProfileKey }
             loadProfileFields(for: manager.currentProfile)
+            if selectedTunnelKeys.isEmpty {
+                selectedTunnelKeys = Set(
+                    manager.config.profiles
+                        .filter { $0.autoStart || manager.isRunning($0.profileKey) }
+                        .map(\.profileKey)
+                )
+            }
         }
     }
 
@@ -205,21 +213,13 @@ public struct SettingsView: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(manager.state == .starting)
                     }
-                    if manager.config.profiles.count > 1 {
-                        HStack(spacing: 10) {
-                            Button("Start All") { manager.startAll() }
-                                .buttonStyle(.link)
-                                .font(.caption)
-                            Button("Stop All") { manager.stopAll() }
-                                .buttonStyle(.link)
-                                .font(.caption)
-                        }
-                    }
                 }
             }
             .padding()
             .background(Color(NSColor.controlBackgroundColor))
             .cornerRadius(12)
+
+            tunnelsCard
 
             // Connection Info Card
             GroupBox(label: Label("Connection Info", systemImage: "network")) {
@@ -324,6 +324,138 @@ public struct SettingsView: View {
             }
 
             Spacer()
+        }
+    }
+
+    // MARK: - Tunnels card (per-app start selection)
+
+    private var tunnelsCard: some View {
+        GroupBox(label: Label("Tunnels", systemImage: "point.3.connected.trianglepath.dotted")) {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(manager.config.profiles) { profile in
+                    tunnelRow(profile)
+                }
+
+                if manager.config.profiles.count > 1 {
+                    Divider()
+
+                    HStack(spacing: 8) {
+                        Button(action: startSelectedTunnels) {
+                            Label(
+                                "Start Selected (\(selectedTunnelKeys.count))",
+                                systemImage: "play.fill"
+                            )
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(startableSelectedKeys.isEmpty)
+
+                        Button(action: stopSelectedTunnels) {
+                            Label("Stop Selected", systemImage: "stop.fill")
+                        }
+                        .controlSize(.small)
+                        .disabled(
+                            selectedTunnelKeys.allSatisfy { !manager.isRunning($0) }
+                        )
+
+                        Spacer()
+
+                        Button(selectedTunnelKeys.count == manager.config.profiles.count ? "Select None" : "Select All") {
+                            if selectedTunnelKeys.count == manager.config.profiles.count {
+                                selectedTunnelKeys.removeAll()
+                            } else {
+                                selectedTunnelKeys = Set(manager.config.profiles.map(\.profileKey))
+                            }
+                        }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                    }
+                }
+            }
+            .padding(8)
+        }
+    }
+
+    private func tunnelRow(_ profile: AppProfile) -> some View {
+        let state = manager.state(for: profile.profileKey)
+        let isRunning = manager.isRunning(profile.profileKey)
+        let isSelected = profile.profileKey == manager.currentProfile.profileKey
+
+        return HStack(spacing: 10) {
+            Toggle("", isOn: selectionBinding(for: profile.profileKey))
+                .labelsHidden()
+                .toggleStyle(.checkbox)
+                .help("Include '\(profile.name)' when starting or stopping the selection")
+
+            Image(systemName: profile.iconName)
+                .foregroundColor(.secondary)
+                .frame(width: 16)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(profile.name)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                Text(profile.mcpServerUrl)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer()
+
+            Circle()
+                .fill(color(for: state))
+                .frame(width: 7, height: 7)
+
+            Text(state.title)
+                .font(.caption)
+                .foregroundColor(color(for: state))
+                .lineLimit(1)
+                .frame(width: 110, alignment: .leading)
+
+            Button(isRunning ? "Stop" : "Start") {
+                if isRunning {
+                    manager.stop(profileKey: profile.profileKey)
+                } else {
+                    manager.start(profileKey: profile.profileKey)
+                }
+            }
+            .controlSize(.small)
+            .frame(width: 56)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { manager.selectProfile(key: profile.profileKey) }
+    }
+
+    private func selectionBinding(for key: String) -> Binding<Bool> {
+        Binding(
+            get: { selectedTunnelKeys.contains(key) },
+            set: { included in
+                if included {
+                    selectedTunnelKeys.insert(key)
+                } else {
+                    selectedTunnelKeys.remove(key)
+                }
+            }
+        )
+    }
+
+    private var startableSelectedKeys: [String] {
+        manager.config.profiles
+            .map(\.profileKey)
+            .filter { selectedTunnelKeys.contains($0) && !manager.isRunning($0) }
+    }
+
+    private func startSelectedTunnels() {
+        for key in startableSelectedKeys {
+            manager.start(profileKey: key)
+        }
+    }
+
+    private func stopSelectedTunnels() {
+        for key in manager.config.profiles.map(\.profileKey)
+        where selectedTunnelKeys.contains(key) && manager.isRunning(key) {
+            manager.stop(profileKey: key)
         }
     }
 
