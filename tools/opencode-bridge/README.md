@@ -183,6 +183,9 @@ All variables are optional except that a usable model must exist on the OpenCode
 | `OPENCODE_BRIDGE_HOST` | `127.0.0.1` | Bind address. Keep it on loopback. |
 | `OPENCODE_BRIDGE_TOKEN` | none | Require `Authorization: Bearer <token>` on `/mcp`. |
 | `OPENCODE_BRIDGE_STATELESS` | `0` | Set to `1` if a client cannot keep `mcp-session-id`. |
+| `OPENCODE_BRIDGE_SESSION_TTL_MS` | `1800000` | Close MCP sessions idle longer than this (30 minutes). |
+| `OPENCODE_BRIDGE_SESSION_SWEEP_MS` | `60000` | How often to check for idle/excess MCP sessions. |
+| `OPENCODE_BRIDGE_MAX_SESSIONS` | `200` | Hard cap on open MCP sessions; oldest are closed first. |
 | `OPENCODE_BRIDGE_DEBUG` | `0` | Log OpenCode HTTP calls (no file contents or secrets). |
 | `OPENCODE_PROMPT_TIMEOUT_MS` | `45000` | Default wait for a turn. Kept under typical MCP client timeouts; longer work continues in OpenCode. |
 | `OPENCODE_PORT` | `4097` | Port used when the bridge spawns `opencode serve`. |

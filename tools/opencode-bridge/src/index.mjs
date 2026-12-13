@@ -118,6 +118,9 @@ function loadConfig() {
     defaultModel: process.env.OPENCODE_MODEL || undefined,
     defaultAgent: process.env.OPENCODE_AGENT || undefined,
     promptTimeoutMs: readNumber("OPENCODE_PROMPT_TIMEOUT_MS", 45_000),
+    sessionTtlMs: readNumber("OPENCODE_BRIDGE_SESSION_TTL_MS", 30 * 60_000),
+    sessionSweepMs: readNumber("OPENCODE_BRIDGE_SESSION_SWEEP_MS", 60_000),
+    maxSessions: readNumber("OPENCODE_BRIDGE_MAX_SESSIONS", 200),
   };
 }
 
@@ -188,7 +191,7 @@ async function main() {
     return server;
   };
 
-  /** @type {Map<string, {server: McpServer, transport: StreamableHTTPServerTransport}>} */
+  /** @type {Map<string, {server: McpServer, transport: StreamableHTTPServerTransport, lastUsed: number}>} */
   const sessions = new Map();
 
   const httpServer = createServer(async (req, res) => {
@@ -246,6 +249,7 @@ async function main() {
         jsonRpcError(res, 400, -32000, "Missing or unknown mcp-session-id header.");
         return;
       }
+      entry.lastUsed = Date.now();
       try {
         await entry.transport.handleRequest(req, res);
       } catch (error) {
@@ -266,6 +270,7 @@ async function main() {
         jsonRpcError(res, 404, -32000, "Unknown mcp-session-id header.");
         return;
       }
+      entry.lastUsed = Date.now();
       try {
         await entry.transport.handleRequest(req, res);
       } catch (error) {
@@ -319,6 +324,7 @@ async function main() {
     const existing = typeof sessionId === "string" ? sessions.get(sessionId) : undefined;
 
     if (existing) {
+      existing.lastUsed = Date.now();
       try {
         await existing.transport.handleRequest(req, res, body);
       } catch (error) {
@@ -346,6 +352,7 @@ async function main() {
       sessionIdGenerator: () => randomUUID(),
       enableJsonResponse: true,
       onsessioninitialized: (id) => {
+        entry.lastUsed = Date.now();
         sessions.set(id, entry);
         log(`MCP session started: ${id} (${sessions.size} open)`);
       },
@@ -374,6 +381,28 @@ async function main() {
     }
   });
 
+  const sessionSweeper = setInterval(() => {
+    const now = Date.now();
+    for (const [id, entry] of [...sessions]) {
+      if (now - (entry.lastUsed ?? 0) > config.sessionTtlMs) {
+        entry.server.close().catch(() => {});
+        sessions.delete(id);
+        log(`closed idle MCP session: ${id} (${sessions.size} open)`);
+      }
+    }
+    if (sessions.size > config.maxSessions) {
+      const oldest = [...sessions.entries()].sort(
+        (a, b) => (a[1].lastUsed ?? 0) - (b[1].lastUsed ?? 0),
+      );
+      for (const [id, entry] of oldest.slice(0, sessions.size - config.maxSessions)) {
+        entry.server.close().catch(() => {});
+        sessions.delete(id);
+        log(`closed oldest MCP session: ${id} (${sessions.size} open)`);
+      }
+    }
+  }, config.sessionSweepMs);
+  sessionSweeper.unref?.();
+
   httpServer.on("error", (error) => {
     if (error.code === "EADDRINUSE") {
       log(
@@ -390,6 +419,7 @@ async function main() {
     if (shuttingDown) return;
     shuttingDown = true;
     log("shutting down");
+    clearInterval(sessionSweeper);
     httpServer.close();
     stopAllProcesses();
     for (const entry of sessions.values()) {

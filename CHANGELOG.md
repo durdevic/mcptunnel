@@ -17,6 +17,11 @@ repository; the version in a build comes from the tag (`vX.Y.Z`) or from
   including the tunnel creation flow, profile field rules, port map, bridge
   configuration and troubleshooting.
 
+### Fixed
+- The bridge now closes idle MCP sessions (default 30 minutes) and caps open
+  sessions (default 200, oldest closed first). Previously a long-running bridge
+  accumulated thousands of stale sessions until it was restarted.
+
 ### Changed
 - Removed the all-or-nothing **Start All** control from the Status card and the menu
   bar. **Stop All** remains as a safety net.
