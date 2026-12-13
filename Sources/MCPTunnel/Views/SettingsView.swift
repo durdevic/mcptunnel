@@ -35,7 +35,7 @@ public struct SettingsView: View {
     // New profile sheet fields
     @State private var newName: String = ""
     @State private var newKey: String = ""
-    @State private var newPort: String = "8081"
+    @State private var newPort: String = "0"
     @State private var newUrl: String = "http://127.0.0.1:8000/mcp"
     @State private var newIcon: String = "cube"
 
@@ -261,7 +261,7 @@ public struct SettingsView: View {
                         Text("Health & UI Port:")
                             .foregroundColor(.secondary)
                             .frame(width: 140, alignment: .leading)
-                        Text("http://127.0.0.1:\(manager.currentProfile.healthPort)")
+                        Text(healthPortDisplay)
                             .font(.system(.body, design: .monospaced))
                         Spacer()
                         if manager.state == .running {
@@ -660,9 +660,12 @@ public struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Health Port")
                                     .font(.caption.bold())
-                                TextField("8080", text: $healthPort)
+                                TextField("auto", text: $healthPort)
                                     .textFieldStyle(.roundedBorder)
                                     .frame(width: 90)
+                                Text("Blank = automatic")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
                             }
 
                             VStack(alignment: .leading, spacing: 4) {
@@ -800,7 +803,7 @@ public struct SettingsView: View {
                 TextField("Local MCP URL (e.g. http://127.0.0.1:9000/mcp)", text: $newUrl)
                     .textFieldStyle(.roundedBorder)
 
-                TextField("Local Health Port (e.g. 8081)", text: $newPort)
+                TextField("Local Health Port (blank = automatic)", text: $newPort)
                     .textFieldStyle(.roundedBorder)
 
                 TextField("SF Symbol (e.g. cube, server.rack, film)", text: $newIcon)
@@ -814,8 +817,8 @@ public struct SettingsView: View {
                 }
                 Spacer()
                 Button("Add App") {
-                    guard let port = Int(newPort), (0...65535).contains(port) else {
-                        formError = "Enter a valid health port."
+                    guard let port = parseHealthPort(newPort) else {
+                        formError = "Enter a valid health port, or leave it blank for automatic."
                         return
                     }
                     formError = nil
@@ -921,6 +924,23 @@ public struct SettingsView: View {
         return String(format: "%02d:%02d", m, s)
     }
 
+    private var healthPortDisplay: String {
+        if let port = manager.dashboardURL?.port {
+            return "http://127.0.0.1:\(port)"
+        }
+        if manager.currentProfile.healthPort == 0 {
+            return "Auto (free port at start)"
+        }
+        return "http://127.0.0.1:\(manager.currentProfile.healthPort)"
+    }
+
+    private func parseHealthPort(_ value: String) -> Int? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if trimmed.isEmpty || trimmed == "auto" { return 0 }
+        guard let port = Int(trimmed), (0...65535).contains(port) else { return nil }
+        return port
+    }
+
     private var filteredLogs: [String] {
         let lines = manager.logs(for: logProfileKey)
         if logFilter.isEmpty {
@@ -997,7 +1017,7 @@ public struct SettingsView: View {
         apiKey = profile.apiKey
         mcpServerUrl = profile.mcpServerUrl
         mcpBearerToken = profile.mcpBearerToken
-        healthPort = String(profile.healthPort)
+        healthPort = profile.healthPort == 0 ? "" : String(profile.healthPort)
         iconName = profile.iconName
         autoStart = profile.autoStart
         bridgeFolders = manager.config.bridgeAllowedDirectories.isEmpty
@@ -1008,8 +1028,8 @@ public struct SettingsView: View {
     }
 
     private func saveCurrentProfile() {
-        guard let port = Int(healthPort), (0...65535).contains(port) else {
-            formError = "Enter a valid health port."
+        guard let port = parseHealthPort(healthPort) else {
+            formError = "Enter a valid health port, or leave it blank for automatic."
             return
         }
         formError = nil

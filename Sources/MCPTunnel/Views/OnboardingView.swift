@@ -57,7 +57,7 @@ public struct OnboardingView: View {
     @State private var apiKey: String = ""
     @State private var bearerToken: String = ""
     @State private var customUrl: String = "http://127.0.0.1:19501/mcp"
-    @State private var customPort: String = "8080"
+    @State private var customPort: String = "0"
     @State private var showApiKey: Bool = false
     @State private var copiedNotice: Bool = false
     @State private var setupError: String?
@@ -262,13 +262,13 @@ public struct OnboardingView: View {
                     switch preset {
                     case .edits:
                         customUrl = saved?.mcpServerUrl ?? TunnelConfig.editsProfile.mcpServerUrl
-                        customPort = String(saved?.healthPort ?? 8080)
+                        customPort = String(saved?.healthPort ?? 0)
                     case .blender:
                         customUrl = saved?.mcpServerUrl ?? "http://127.0.0.1:9000/mcp"
-                        customPort = String(saved?.healthPort ?? 8081)
+                        customPort = String(saved?.healthPort ?? 0)
                     case .opencode:
                         customUrl = saved?.mcpServerUrl ?? "http://127.0.0.1:19503/mcp"
-                        customPort = String(saved?.healthPort ?? 8083)
+                        customPort = String(saved?.healthPort ?? 0)
                     case .custom:
                         customUrl = saved?.mcpServerUrl ?? ""
                         customPort = String(saved?.healthPort ?? 0)

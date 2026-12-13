@@ -132,7 +132,7 @@ public struct MenuBarView: View {
                     .opacity(0.6)
 
                 HStack {
-                    Text("Port: \(manager.dashboardURL?.port ?? manager.currentProfile.healthPort)")
+                    Text("Port: \(manager.dashboardURL?.port.map(String.init) ?? (manager.currentProfile.healthPort == 0 ? "auto" : String(manager.currentProfile.healthPort)))")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundColor(.secondary)
                     Spacer()

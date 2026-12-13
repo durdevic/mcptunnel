@@ -7,6 +7,9 @@ repository; the version in a build comes from the tag (`vX.Y.Z`) or from
 ## [1.1.1] — unreleased
 
 ### Added
+- **Automatic health ports.** Leave *Health Port* blank (or `0`) and the app asks
+  tunnel-client for a free port at start instead of requiring a manual, unique
+  number. Existing explicit ports keep working.
 - **Choose which tunnels start.** The Status tab has a *Tunnels* card listing every
   app with a checkbox, status dot and its own Start/Stop button, plus
   **Start Selected** / **Stop Selected** / **Select All · None**. The selection

@@ -245,7 +245,7 @@ public class TunnelProcessManager: ObservableObject {
             )
             return
         }
-        if let conflict = config.profiles.first(where: {
+        if profile.healthPort > 0, let conflict = config.profiles.first(where: {
             $0.profileKey != key && $0.healthPort == profile.healthPort && isRunning($0.profileKey)
         }) {
             setState(

@@ -62,10 +62,10 @@ In **MCP Tunnel → App Profiles & Variables → +**:
 | Control Plane API Key | `…` | Tunnels Read/Use key |
 | Local MCP Server URL | `http://127.0.0.1:19505/mcp` | `https://` anywhere, or `http://` **only** for loopback (`127.0.0.1`, `localhost`, `::1`) |
 | Target MCP Bearer Token | optional | Only if the local server requires `Authorization: Bearer …` |
-| Health Port | `8082` | Must be unique among **running** profiles; a collision fails the start |
+| Health Port | blank / `0` | Automatic free port at start. Set an explicit value only if you need a stable port; explicit ports must be unique among running profiles |
 
-Two profiles started at the same time need different health ports *and* different
-local MCP ports.
+Two profiles started at the same time need different local MCP ports. Health ports
+are allocated automatically unless you set one explicitly.
 
 ## 5. Serve the local MCP server
 
@@ -145,7 +145,7 @@ The menu-bar popover mirrors this: every profile chip has its own ▶/■ toggle
 | `19503` | OpenCode bridge default (`OPENCODE_BRIDGE_PORT`) |
 | `19505` | Example second bridge instance |
 | `4097` | `opencode serve`, spawned by the bridge (`OPENCODE_PORT`) |
-| `8080+` | Per-profile health/UI port inside the app (`Health Port`) |
+| auto | Per-profile health/UI port inside the app; blank/`0` means automatic |
 
 ## 9. Reaching a server on another machine
 
@@ -164,7 +164,7 @@ hop is encrypted and the target still looks like loopback to the app.
 | Symptom | Cause / fix |
 | --- | --- |
 | `0 of N tunnels running`, dots red | The app is open but no profile was started |
-| `Health port 8081 is already used by '…'` | Two running profiles share a health port — change one |
+| `Health port 8081 is already used by '…'` | Two running profiles share an **explicit** health port — clear one (blank = auto) |
 | `Enter a tunnel ID, runtime API key, loopback HTTP or HTTPS MCP URL…` | Missing key/ID, or a non-loopback `http://` URL |
 | Tunnel connects but tool calls fail | Local MCP is down — check `curl http://127.0.0.1:<port>/healthz` |
 | `command not found` during `service.sh install` | Unquoted `.env` value containing a space |
