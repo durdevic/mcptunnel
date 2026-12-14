@@ -118,6 +118,12 @@ second one needs its own LaunchAgent label.
 
 The menu-bar popover mirrors this: every profile chip has its own ▶/■ toggle.
 
+For the local OpenCode bridge installed with `service.sh install`, MCP Tunnel
+checks the bridge while its profile is selected or its tunnel is running. It
+tries to restart the login service after two failed checks, once per outage.
+Select the OpenCode profile and use **Status → Connection Info → Restart OpenCode
+Bridge** to restart it manually or retry after a failed recovery.
+
 > There is **no CLI or URL scheme** to start a tunnel: the menu-bar app must be
 > running and the tunnel started from its UI (or by the *auto-start on launch*
 > setting). Anything that reports "tunnel client not connected" usually means the

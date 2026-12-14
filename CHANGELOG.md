@@ -7,6 +7,9 @@ repository; the version in a build comes from the tag (`vX.Y.Z`) or from
 ## [1.1.1] — unreleased
 
 ### Added
+- **OpenCode bridge recovery.** MCP Tunnel attempts to restart the local bridge
+  after repeated health-check failures. Use **Restart OpenCode Bridge** in the
+  Status tab to restart it manually and see whether it came back online.
 - **Automatic health ports.** Leave *Health Port* blank (or `0`) and the app asks
   tunnel-client for a free port at start instead of requiring a manual, unique
   number. Existing explicit ports keep working.

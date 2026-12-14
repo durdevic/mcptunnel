@@ -37,6 +37,8 @@ public class TunnelProcessManager: ObservableObject {
     @Published private var logsByProfile: [String: [String]] = [:]
     @Published private var reachabilityByProfile: [String: Bool] = [:]
     @Published private var uptimesByProfile: [String: Int] = [:]
+    @Published public private(set) var isRestartingOpenCodeBridge = false
+    @Published private var bridgeRestartMessages: [URL: String] = [:]
 
     private final class Runtime {
         let key: String
@@ -61,6 +63,11 @@ public class TunnelProcessManager: ObservableObject {
     private var reachabilityGenerations: [String: UUID] = [:]
     private var ticker: AnyCancellable?
     private var canSaveConfiguration = true
+    private var nextBridgeProbe = Date.distantPast
+    private var bridgeProbeID: UUID?
+    private var lastBridgeProbeURL: URL?
+    private var bridgeMisses = 0
+    private var attemptedBridgeRecovery: Set<URL> = []
 
     private init() {
         do {
@@ -71,6 +78,7 @@ public class TunnelProcessManager: ObservableObject {
             configurationError = error.localizedDescription
         }
         testMcpReachability()
+        ensureTicker()
     }
 
     // MARK: - Config
@@ -327,7 +335,6 @@ public class TunnelProcessManager: ObservableObject {
             try child.run()
             runtime.process = child
             runtime.readyDeadline = Date().addingTimeInterval(45)
-            ensureTicker()
             appendLog("[TunnelBar] Started tunnel client for '\(profile.name)'.", for: key)
         } catch {
             clearRuntime(runtime)
@@ -445,6 +452,7 @@ public class TunnelProcessManager: ObservableObject {
             }
             pollHealth(profileKey: key, runtime: runtime)
         }
+        pollOpenCodeBridge()
     }
 
     public func pollHealth() {
@@ -505,6 +513,111 @@ public class TunnelProcessManager: ObservableObject {
               let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               url.scheme == "http", url.host == "127.0.0.1", url.port != nil else { return nil }
         return url
+    }
+
+    // MARK: - OpenCode bridge recovery
+
+    public var canRestartOpenCodeBridge: Bool {
+        OpenCodeBridgeService.healthURL(for: currentProfile) != nil
+    }
+
+    public var openCodeBridgeRestartMessage: String? {
+        guard let url = OpenCodeBridgeService.healthURL(for: currentProfile) else { return nil }
+        return bridgeRestartMessages[url]
+    }
+
+    public func restartOpenCodeBridge() {
+        restartOpenCodeBridge(for: currentProfile)
+    }
+
+    private var monitoredBridgeProfile: AppProfile {
+        config.profiles.first(where: { profile in
+            let runtime = runtimes[profile.profileKey]
+            return runtime?.process?.isRunning == true && runtime?.stopRequested == false
+                && OpenCodeBridgeService.healthURL(for: profile) != nil
+        }) ?? currentProfile
+    }
+
+    private func pollOpenCodeBridge() {
+        guard !isRestartingOpenCodeBridge, bridgeProbeID == nil, Date() >= nextBridgeProbe else { return }
+        guard let url = OpenCodeBridgeService.healthURL(for: monitoredBridgeProfile) else {
+            lastBridgeProbeURL = nil
+            bridgeMisses = 0
+            return
+        }
+        if lastBridgeProbeURL != url {
+            lastBridgeProbeURL = url
+            bridgeMisses = 0
+        }
+
+        nextBridgeProbe = Date().addingTimeInterval(5)
+        let probeID = UUID()
+        bridgeProbeID = probeID
+        Task { @MainActor in
+            let health = await OpenCodeBridgeService.health(at: url)
+            guard bridgeProbeID == probeID else { return }
+            bridgeProbeID = nil
+            let monitored = monitoredBridgeProfile
+            guard OpenCodeBridgeService.healthURL(for: monitored) == url else {
+                lastBridgeProbeURL = nil
+                return
+            }
+
+            switch health {
+            case .ready:
+                bridgeMisses = 0
+                attemptedBridgeRecovery.remove(url)
+            case .unexpectedResponse:
+                bridgeMisses = 0
+            case .unavailable:
+                guard !attemptedBridgeRecovery.contains(url) else { return }
+                bridgeMisses += 1
+                if bridgeMisses >= 2 { restartOpenCodeBridge(for: monitored) }
+            }
+        }
+    }
+
+    private func restartOpenCodeBridge(for profile: AppProfile) {
+        guard !isRestartingOpenCodeBridge,
+              let url = OpenCodeBridgeService.healthURL(for: profile) else { return }
+        isRestartingOpenCodeBridge = true
+        bridgeRestartMessages[url] = nil
+        attemptedBridgeRecovery.insert(url)
+        bridgeProbeID = nil
+        bridgeMisses = 0
+        appendLog("[TunnelBar] Restarting the local OpenCode bridge.", for: profile.profileKey)
+
+        Task { @MainActor in
+            let message: String
+            if await OpenCodeBridgeService.kickstart() {
+                let deadline = Date().addingTimeInterval(30)
+                var ready = false
+                repeat {
+                    if case .ready = await OpenCodeBridgeService.health(at: url) {
+                        ready = true
+                        break
+                    }
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                } while Date() < deadline
+                if ready {
+                    attemptedBridgeRecovery.remove(url)
+                    message = "OpenCode bridge is back online."
+                } else {
+                    message = "OpenCode bridge did not become ready. Check its service log."
+                }
+            } else {
+                message = "Could not restart the OpenCode bridge. Check that its login service is installed."
+            }
+
+            bridgeRestartMessages[url] = message
+            isRestartingOpenCodeBridge = false
+            nextBridgeProbe = Date().addingTimeInterval(5)
+            if let updated = self.profile(for: profile.profileKey),
+               OpenCodeBridgeService.healthURL(for: updated) == url {
+                appendLog("[TunnelBar] \(message)", for: profile.profileKey)
+                testMcpReachability(profileKey: profile.profileKey)
+            }
+        }
     }
 
     // MARK: - Reachability

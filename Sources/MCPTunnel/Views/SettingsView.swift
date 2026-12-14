@@ -257,6 +257,22 @@ public struct SettingsView: View {
                         .buttonStyle(.borderless)
                     }
 
+                    if manager.canRestartOpenCodeBridge {
+                        HStack(alignment: .firstTextBaseline) {
+                            Button(manager.isRestartingOpenCodeBridge ? "Restarting OpenCode Bridge…" : "Restart OpenCode Bridge") {
+                                manager.restartOpenCodeBridge()
+                            }
+                            .disabled(manager.isRestartingOpenCodeBridge)
+                            .help("Restart the local OpenCode bridge login service")
+
+                            if let message = manager.openCodeBridgeRestartMessage {
+                                Text(message)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+
                     HStack {
                         Text("Health & UI Port:")
                             .foregroundColor(.secondary)
