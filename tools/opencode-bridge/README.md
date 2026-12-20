@@ -91,7 +91,14 @@ cp .env.example .env     # then edit the workspace and model
 ./service.sh uninstall
 ```
 
-The installer resolves the current `node` and `opencode` binaries, writes `~/Library/LaunchAgents/io.mcptunnel.opencode-bridge.plist`, and logs to `~/Library/Logs/opencode-bridge/`. `.env` is read with Node's `--env-file`, so restart the service after changing it.
+The LaunchAgent finds Node.js 20.6 or newer each time it starts. For an nvm
+installation, it tries the default alias, then the newest installed Node if the
+default is unavailable. Run `./service.sh restart` once after updating from an
+older checkout to migrate an existing LaunchAgent. Future Node upgrades use the
+same restart command.
+
+Logs are in `~/Library/Logs/opencode-bridge/`. Restart the service after changing
+`.env` so Node reads the updated file.
 
 ## Connect it to MCP Tunnel
 
